@@ -1,0 +1,293 @@
+--!strict
+--[[
+    GameManager.luau
+    Authoritative server game loop for CRAWLSPACE: Appalachian Gothic Horror.
+    Handles:
+    - Lobby Pod touch detection & countdowns
+    - Studio Local-Test Mode (seamless local transition without TeleportService errors)
+    - Dynamic Solo scaling vs. Co-op party scaling
+    - Lone Survivor Challenge initialization and tracking
+    - Act transitions (Lobby -> Act I Appalachian Estate -> Act II Gothic Crypt -> Victory)
+]]
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local TeleportService = game:GetService("TeleportService")
+local Workspace = game:GetService("Workspace")
+
+local Types = require(game:GetService("ReplicatedStorage"):WaitForChild("Shared"):WaitForChild("Types") :: ModuleScript)
+local GameConfig = require(game:GetService("ReplicatedStorage"):WaitForChild("Shared"):WaitForChild("GameConfig") :: ModuleScript)
+local Net = require(game:GetService("ReplicatedStorage"):WaitForChild("Shared"):WaitForChild("Net") :: ModuleScript)
+local ProceduralGreyboxBuilder = require(script.Parent.ProceduralGreyboxBuilder)
+
+local GameManager = {}
+
+local currentSession: Types.GameSession = {
+    SessionId = "SESSION_" .. tostring(os.time()),
+    Act = "Lobby",
+    Players = {},
+    PlayerCount = 0,
+    IsSolo = false,
+    StartTime = 0,
+    ElapsedTime = 0,
+    FusesCollected = 0,
+    FusesRequired = 3,
+    IsGeneratorRestored = false,
+    PadlockCode = "1974",
+    IsPadlockUnlocked = false,
+    SealsBroken = 0,
+    SealsRequired = 4,
+    IsGateUnlocked = false,
+    SoloChallenges = {},
+    Stats = {
+        TotalDamageTaken = 0,
+        TotalHidingCount = 0,
+        BatteryConsumed = 0,
+        ChasesSurvived = 0,
+        StunsLanded = 0,
+    },
+}
+
+local coopQueue: { [Player]: boolean } = {}
+local soloQueue: { [Player]: boolean } = {}
+local isCountdownActive = false
+local countdownTime = 0
+
+-- Generate randomized 4-digit padlock code
+local function generatePadlockCode(): string
+    local d1 = math.random(1, 9)
+    local d2 = math.random(0, 9)
+    local d3 = math.random(0, 9)
+    local d4 = math.random(0, 9)
+    return string.format("%d%d%d%d", d1, d2, d3, d4)
+end
+
+function GameManager.Init()
+    print("[GameManager] Bootstrapping CRAWLSPACE backend systems...")
+
+    -- Build Greybox environment
+    local lobby = ProceduralGreyboxBuilder.BuildLobby()
+    local act1 = ProceduralGreyboxBuilder.BuildAct1()
+    local act2 = ProceduralGreyboxBuilder.BuildAct2()
+    local stalkerRig = ProceduralGreyboxBuilder.BuildStalkerRig()
+
+    -- Generate Padlock Code
+    currentSession.PadlockCode = generatePadlockCode()
+    local p1 = string.sub(currentSession.PadlockCode, 1, 2)
+    local p2 = string.sub(currentSession.PadlockCode, 3, 4)
+
+    -- Inject code into Lore Notes
+    local noteDining = act1:FindFirstChild("Note_Dining")
+    if noteDining then
+        local text = noteDining:GetAttribute("NoteText") :: string
+        noteDining:SetAttribute("NoteText", string.gsub(text, "%[CODE_P1%]", p1))
+    end
+    local noteAttic = act1:FindFirstChild("Note_Attic")
+    if noteAttic then
+        local text = noteAttic:GetAttribute("NoteText") :: string
+        noteAttic:SetAttribute("NoteText", string.gsub(text, "%[CODE_P2%]", p2))
+    end
+
+    -- Hook up Pod Touch detection
+    local coopPod = lobby:FindFirstChild("CoopQueuePod") :: BasePart?
+    local soloPod = lobby:FindFirstChild("SoloQueuePod") :: BasePart?
+
+    if coopPod then
+        coopPod.Touched:Connect(function(hit)
+            local character = hit.Parent
+            if not character then return end
+            local player = Players:GetPlayerFromCharacter(character)
+            if player and not coopQueue[player] and currentSession.Act == "Lobby" then
+                coopQueue[player] = true
+                GameManager.OnQueueUpdated("Coop")
+            end
+        end)
+        coopPod.TouchEnded:Connect(function(hit)
+            local character = hit.Parent
+            if not character then return end
+            local player = Players:GetPlayerFromCharacter(character)
+            if player and coopQueue[player] and currentSession.Act == "Lobby" then
+                coopQueue[player] = nil
+                GameManager.OnQueueUpdated("Coop")
+            end
+        end)
+    end
+
+    if soloPod then
+        soloPod.Touched:Connect(function(hit)
+            local character = hit.Parent
+            if not character then return end
+            local player = Players:GetPlayerFromCharacter(character)
+            if player and not soloQueue[player] and currentSession.Act == "Lobby" then
+                soloQueue[player] = true
+                GameManager.OnQueueUpdated("Solo")
+            end
+        end)
+        soloPod.TouchEnded:Connect(function(hit)
+            local character = hit.Parent
+            if not character then return end
+            local player = Players:GetPlayerFromCharacter(character)
+            if player and soloQueue[player] and currentSession.Act == "Lobby" then
+                soloQueue[player] = nil
+                GameManager.OnQueueUpdated("Solo")
+            end
+        end)
+    end
+
+    -- Player joined setup
+    Players.PlayerAdded:Connect(function(player)
+        GameManager.OnPlayerAdded(player)
+    end)
+    Players.PlayerRemoving:Connect(function(player)
+        GameManager.OnPlayerRemoving(player)
+    end)
+
+    for _, p in ipairs(Players:GetPlayers()) do
+        GameManager.OnPlayerAdded(p)
+    end
+
+    -- Heartbeat timer
+    RunService.Heartbeat:Connect(function(dt)
+        if currentSession.Act ~= "Lobby" then
+            currentSession.ElapsedTime += dt
+        end
+    end)
+
+    print("[GameManager] Initialization complete. Code generated:", currentSession.PadlockCode)
+end
+
+function GameManager.OnPlayerAdded(player: Player)
+    local stats: Types.PlayerStats = {
+        UserId = player.UserId,
+        Health = 100,
+        MaxHealth = 100,
+        Stamina = GameConfig.PLAYER.STAMINA_MAX,
+        MaxStamina = GameConfig.PLAYER.STAMINA_MAX,
+        Sanity = GameConfig.PLAYER.SANITY_MAX,
+        MaxSanity = GameConfig.PLAYER.SANITY_MAX,
+        Battery = GameConfig.PLAYER.BATTERY_MAX,
+        MaxBattery = GameConfig.PLAYER.BATTERY_MAX,
+        IsFlashlightOn = false,
+        IsSprinting = false,
+        IsHiding = false,
+        HidingSpotId = nil,
+        IsDowned = false,
+        DownedTimer = 0,
+        Inventory = {},
+        EquippedSlot = 1,
+    }
+    currentSession.Players[player.UserId] = stats
+    currentSession.PlayerCount = #Players:GetPlayers()
+end
+
+function GameManager.OnPlayerRemoving(player: Player)
+    currentSession.Players[player.UserId] = nil
+    coopQueue[player] = nil
+    soloQueue[player] = nil
+    currentSession.PlayerCount = #Players:GetPlayers()
+end
+
+function GameManager.OnQueueUpdated(queueType: "Coop" | "Solo")
+    local count = 0
+    local targetQueue = if queueType == "Coop" then coopQueue else soloQueue
+    for _ in pairs(targetQueue) do
+        count += 1
+    end
+
+    local lobby = Workspace:FindFirstChild("SafeHouseLobby")
+    if not lobby then return end
+
+    if queueType == "Coop" then
+        local pod = lobby:FindFirstChild("CoopQueuePod")
+        if pod then
+            local billboard = pod:FindFirstChild("StatusGui")
+            if billboard then
+                local label = billboard:FindFirstChild("Text") :: TextLabel?
+                if label then
+                    label.Text = string.format("CO-OP SURVIVAL (1-4)\nQueued [%d/4]", count)
+                end
+            end
+        end
+        if count >= 1 and not isCountdownActive then
+            GameManager.StartPodCountdown(queueType, GameConfig.POD_COUNTDOWN_SECONDS)
+        end
+    else
+        local pod = lobby:FindFirstChild("SoloQueuePod")
+        if pod then
+            local billboard = pod:FindFirstChild("StatusGui")
+            if billboard then
+                local label = billboard:FindFirstChild("Text") :: TextLabel?
+                if label then
+                    label.Text = string.format("SOLO CHALLENGE\nQueued [%d/1]", count)
+                end
+            end
+        end
+        if count >= 1 and not isCountdownActive then
+            GameManager.StartPodCountdown(queueType, GameConfig.SOLO_POD_COUNTDOWN_SECONDS)
+        end
+    end
+end
+
+function GameManager.StartPodCountdown(queueType: "Coop" | "Solo", seconds: number)
+    isCountdownActive = true
+    countdownTime = seconds
+    task.spawn(function()
+        while countdownTime > 0 do
+            task.wait(1)
+            countdownTime -= 1
+        end
+        isCountdownActive = false
+        GameManager.LaunchGame(queueType)
+    end)
+end
+
+function GameManager.LaunchGame(queueType: "Coop" | "Solo")
+    local isSolo = (queueType == "Solo")
+    currentSession.IsSolo = isSolo
+    currentSession.Act = "Act1_Appalachian"
+    currentSession.StartTime = os.time()
+    currentSession.ElapsedTime = 0
+
+    -- Apply difficulty scaling
+    if isSolo then
+        currentSession.FusesRequired = GameConfig.DIFFICULTY_SCALING.SOLO.FusesRequired
+        currentSession.SealsRequired = GameConfig.ACT2.SealsRequiredSolo
+        -- Initialize Lone Survivor Challenges
+        for id, chal in pairs(GameConfig.LONE_SURVIVOR_CHALLENGES) do
+            currentSession.SoloChallenges[id] = {
+                Id = chal.Id,
+                Title = chal.Title,
+                Description = chal.Description,
+                RewardTitle = chal.RewardTitle,
+                ScoreMultiplier = chal.ScoreMultiplier,
+                IsFailed = false,
+                IsCompleted = false,
+            }
+        end
+        print("[GameManager] Solo mode initialized with Lone Survivor challenges.")
+    else
+        currentSession.FusesRequired = GameConfig.DIFFICULTY_SCALING.COOP.FusesRequired
+        currentSession.SealsRequired = GameConfig.ACT2.SealsRequiredCoop
+        currentSession.SoloChallenges = {}
+        print("[GameManager] Co-op mode initialized.")
+    end
+
+    -- Teleport / Local Transition to Act 1 Porch
+    local act1SpawnPosition = Vector3.new(0, 4, 155) -- In front of porch
+    for _, player in ipairs(Players:GetPlayers()) do
+        local character = player.Character
+        if character and character:FindFirstChild("HumanoidRootPart") then
+            local hrp = character.HumanoidRootPart :: BasePart
+            hrp.CFrame = CFrame.new(act1SpawnPosition)
+        end
+    end
+
+    -- Broadcast session state sync
+    Net.FireAllClients("GameStateSync", currentSession)
+end
+
+function GameManager.GetSession(): Types.GameSession
+    return currentSession
+end
+
+return GameManager

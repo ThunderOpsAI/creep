@@ -1,0 +1,31 @@
+--!strict
+--[[
+    init.client.luau
+    Master client bootstrap for CRAWLSPACE: Appalachian Gothic Horror.
+    Initializes first-person controller, flashlight, sanity FX, hiding client, and HUD.
+]]
+
+print("==================================================")
+print(" CRAWLSPACE: Appalachian Gothic Horror [CLIENT]   ")
+print("==================================================")
+
+local FirstPersonController = require(script.FirstPersonController)
+local FlashlightClient = require(script.FlashlightClient)
+local HidingClient = require(script.HidingClient)
+local SanityAndJumpscareClient = require(script.SanityAndJumpscareClient)
+local HorrorHUD = require(script.HorrorHUD)
+
+-- Boot client modules
+HorrorHUD.Init()
+FirstPersonController.Init()
+FlashlightClient.Init()
+HidingClient.Init()
+SanityAndJumpscareClient.Init()
+
+print("[init.client] First-person horror systems online.")
+print("  ✓ First-Person Camera Lock & Head Bobbing")
+print("  ✓ Flashlight & Battery Replication")
+print("  ✓ Slit Peek Wardrobe Hiding")
+print("  ✓ Heartbeat Audio & Sanity Distortion")
+print("  ✓ Low-Occlusion Reticle & Horror HUD")
+print("==================================================")

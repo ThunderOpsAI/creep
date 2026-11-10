@@ -1,0 +1,7 @@
+{
+  "name": "CRAWLSPACE: Appalachian Gothic Horror",
+  "description": "A Western Gothic backwoods horror survival game featuring procedural 1970s estate & crypt generation, first-person stalker AI, hiding mechanics, and full Rojo Luau architecture.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
+

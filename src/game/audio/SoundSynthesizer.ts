@@ -465,6 +465,26 @@ export class SoundSynthesizer {
     osc.stop(now + 0.68);
   }
 
+  public playLockedRattle() {
+    if (this.isMuted || !this.ctx || !this.masterGain) return;
+    const now = this.ctx.currentTime;
+    for (let i = 0; i < 3; i++) {
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'square';
+      osc.frequency.setValueAtTime(420 + i * 80, now + i * 0.06);
+      osc.frequency.exponentialRampToValueAtTime(160, now + i * 0.06 + 0.05);
+
+      gain.gain.setValueAtTime(0.25, now + i * 0.06);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.06 + 0.05);
+
+      osc.connect(gain);
+      gain.connect(this.masterGain);
+      osc.start(now + i * 0.06);
+      osc.stop(now + i * 0.06 + 0.06);
+    }
+  }
+
   // Standard SFX
   public playFlashlightClick(isOn: boolean) {
     if (this.isMuted || !this.ctx || !this.masterGain) return;

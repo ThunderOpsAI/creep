@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { SoundSynthesizer } from '../audio/SoundSynthesizer';
+import { InteractiveObject } from '../world/LevelBuilder';
 
 export type StalkerState = 'Patrol' | 'InvestigateNoise' | 'Stalk' | 'Chase' | 'SearchLastKnown' | 'Stunned' | 'Attack';
 
@@ -36,6 +37,24 @@ export class StalkerEntity {
   private searchTimer: number = 0;
   private walkCycleTimer: number = 0;
   private screechCooldown: number = 0;
+  private wallColliders: THREE.Box3[] = [];
+  private doorColliders: Map<string, THREE.Box3> = new Map();
+  private interactiveDoors: InteractiveObject[] = [];
+  private onDoorForcedOpen?: (doorId: string) => void;
+
+  // Phase 8 AI Mechanics
+  public rageTier: number = 0;
+  private doorPeekingTimer: number = 0;
+  private peekingDoorObj: InteractiveObject | null = null;
+  private isPeekingDoor: boolean = false;
+  private fakeOutTimer: number = 0;
+  private isFakingOut: boolean = false;
+  private audioMimicTimer: number = 65;
+  private windowStalkTimer: number = 28;
+  private bashingBarricadeTimer: number = 0;
+  private bashingDoorObj: InteractiveObject | null = null;
+  public isReachInGrabbing: boolean = false;
+  private reachInTimer: number = 0;
 
   constructor(soundSynth: SoundSynthesizer) {
     this.soundSynth = soundSynth;
@@ -148,16 +167,84 @@ export class StalkerEntity {
     // Initial position
     this.group.position.copy(this.position);
 
-    // Interconnected 6-room patrol waypoints
+    // Interconnected 6-room patrol waypoints navigating through real doorway openings
     this.waypoints = [
-      new THREE.Vector3(0, 0, 5),       // Room 1: Entrance Foyer
-      new THREE.Vector3(0, 0, -8),      // Room 2: Grand Hallway
-      new THREE.Vector3(-10, 0, -12),   // Room 3: Dining Parlor
-      new THREE.Vector3(-12, 0, -22),   // Room 3: North dining nook
-      new THREE.Vector3(10, 0, -12),    // Room 4: Butcher Kitchen
-      new THREE.Vector3(11, 0, -22),    // Room 5: Master Study
-      new THREE.Vector3(0, 0, -26),     // Room 6: Cellar Hatch corridor
+      new THREE.Vector3(0, 0, 4),        // Room 1: Entrance Foyer
+      new THREE.Vector3(0, 0, 0),        // Archway Doorway (Foyer <-> Hallway)
+      new THREE.Vector3(0, 0, -6),       // Room 2: Grand Hallway North
+      new THREE.Vector3(-5, 0, -9.5),    // Doorway Opening (Hallway <-> Dining Parlor)
+      new THREE.Vector3(-12, 0, -6),     // Room 3: Dining Parlor North (China Cabinet)
+      new THREE.Vector3(-12, 0, -20),    // Room 3: Dining Parlor South (Sideboard)
+      new THREE.Vector3(-5, 0, -9.5),    // Doorway Opening (Dining Parlor <-> Hallway)
+      new THREE.Vector3(0, 0, -18),      // Room 2: Grand Hallway Mid-South
+      new THREE.Vector3(0, 0, -27),      // Doorway Opening (Hallway <-> Cellar Corridor)
+      new THREE.Vector3(0, 0, -32),      // Room 6: Utility Basement / Cellar Hatch
+      new THREE.Vector3(0, 0, -27),      // Doorway Opening (Cellar Corridor <-> Hallway)
+      new THREE.Vector3(0, 0, -13),      // Room 2: Grand Hallway Central
+      new THREE.Vector3(5, 0, -5.5),     // Doorway Opening (Hallway <-> Butcher Kitchen)
+      new THREE.Vector3(11, 0, -6),      // Room 4: Butcher Kitchen (Counter & Sink Decoy)
+      new THREE.Vector3(11, 0, -14),     // Doorway Opening (Kitchen <-> Master Study)
+      new THREE.Vector3(12, 0, -21),     // Room 5: Master Study (Desk & TV Decoy)
+      new THREE.Vector3(11, 0, -14),     // Doorway Opening (Study <-> Kitchen)
+      new THREE.Vector3(5, 0, -5.5),     // Doorway Opening (Kitchen <-> Hallway)
+      new THREE.Vector3(0, 0, -6),       // Room 2: Grand Hallway North
     ];
+  }
+
+  public setWallColliders(colliders: THREE.Box3[]) {
+    this.wallColliders = colliders;
+  }
+
+  public setDoorColliders(
+    doorColliders: Map<string, THREE.Box3>,
+    interactiveDoors: InteractiveObject[],
+    onDoorForcedOpen?: (doorId: string) => void
+  ) {
+    this.doorColliders = doorColliders;
+    this.interactiveDoors = interactiveDoors.filter((o) => o.type === 'Door');
+    this.onDoorForcedOpen = onDoorForcedOpen;
+  }
+
+  public setRageTier(tier: number) {
+    this.rageTier = Math.min(3, Math.max(0, tier));
+    if (this.rageTier === 0) {
+      this.eyeLight.color.setHex(0xffaa00);
+      (this.leftEye.material as THREE.MeshBasicMaterial).color.setHex(0xffb703);
+      (this.rightEye.material as THREE.MeshBasicMaterial).color.setHex(0xffb703);
+    } else if (this.rageTier === 1) {
+      this.eyeLight.color.setHex(0xff7700);
+      (this.leftEye.material as THREE.MeshBasicMaterial).color.setHex(0xff7700);
+      (this.rightEye.material as THREE.MeshBasicMaterial).color.setHex(0xff7700);
+    } else if (this.rageTier === 2) {
+      this.eyeLight.color.setHex(0xff3300);
+      (this.leftEye.material as THREE.MeshBasicMaterial).color.setHex(0xff3300);
+      (this.rightEye.material as THREE.MeshBasicMaterial).color.setHex(0xff3300);
+    } else if (this.rageTier === 3) {
+      this.eyeLight.color.setHex(0xff0000);
+      (this.leftEye.material as THREE.MeshBasicMaterial).color.setHex(0xff0000);
+      (this.rightEye.material as THREE.MeshBasicMaterial).color.setHex(0xff0000);
+    }
+  }
+
+  public triggerReachInGrab(ventPos: THREE.Vector3, playerPos: THREE.Vector3, onGrabbed: () => void) {
+    if (this.isReachInGrabbing || this.isStunned) return;
+    this.isReachInGrabbing = true;
+    this.reachInTimer = 2.4;
+    this.state = 'Attack';
+    this.group.position.set(ventPos.x, 0, ventPos.z + 1.2);
+    this.group.lookAt(ventPos);
+
+    // Kneel down and reach hook arm into vent
+    this.rightArm.rotation.x = -Math.PI / 2;
+    this.rightArm.position.z = 1.6;
+
+    if (playerPos.distanceTo(ventPos) < 2.5) {
+      setTimeout(() => {
+        if (this.isReachInGrabbing) {
+          onGrabbed();
+        }
+      }, 700);
+    }
   }
 
   public setWaypoints(points: THREE.Vector3[]) {
@@ -290,18 +377,88 @@ export class StalkerEntity {
       }
     }
 
+    // Handle Reach-In Grab (#5)
+    if (this.isReachInGrabbing) {
+      this.reachInTimer -= dt;
+      if (this.reachInTimer <= 0) {
+        this.isReachInGrabbing = false;
+        this.state = 'Patrol';
+        this.rightArm.rotation.x = 0;
+        this.rightArm.position.z = 0;
+      }
+      return;
+    }
+
+    // Handle Barricade Bashing (#14)
+    if (this.bashingDoorObj) {
+      this.bashingBarricadeTimer -= dt;
+      if (Math.floor(this.bashingBarricadeTimer * 2) !== Math.floor((this.bashingBarricadeTimer + dt) * 2)) {
+        this.soundSynth.playBarricadeThud();
+      }
+      if (this.bashingBarricadeTimer <= 0) {
+        const door = this.bashingDoorObj;
+        this.bashingDoorObj = null;
+        if (door.extraData) {
+          door.extraData.isBarricaded = false;
+          door.extraData.isOpen = true;
+          const hinge = door.extraData.hingeGroup as THREE.Group;
+          if (hinge) {
+            hinge.rotation.y = -Math.PI / 2;
+            hinge.updateMatrixWorld(true);
+          }
+        }
+        this.doorColliders.delete(door.id);
+        this.soundSynth.playDoorCreak();
+        if (this.onDoorForcedOpen) this.onDoorForcedOpen(door.id);
+      }
+      return;
+    }
+
+    // Handle Door Peeking (#21)
+    if (this.isPeekingDoor && this.peekingDoorObj) {
+      this.doorPeekingTimer -= dt;
+      if (this.doorPeekingTimer <= 0) {
+        this.isPeekingDoor = false;
+        const door = this.peekingDoorObj;
+        this.peekingDoorObj = null;
+        if (door.extraData) {
+          door.extraData.isOpen = true;
+          const hinge = door.extraData.hingeGroup as THREE.Group;
+          if (hinge) {
+            hinge.rotation.y = -Math.PI / 2;
+            hinge.updateMatrixWorld(true);
+          }
+        }
+        this.doorColliders.delete(door.id);
+        this.soundSynth.playDoorCreak();
+        if (this.onDoorForcedOpen) this.onDoorForcedOpen(door.id);
+      }
+      return;
+    }
+
+    // Audio Mimicry Bait in Stage 2 (#28)
+    if (this.stage === 2) {
+      this.audioMimicTimer -= dt;
+      if (this.audioMimicTimer <= 0) {
+        this.audioMimicTimer = 65 + Math.random() * 25;
+        this.soundSynth.playRadioMimic();
+      }
+    }
+
     // 4. State Machine Navigation
     let targetPos = new THREE.Vector3();
-    let moveSpeed = 2.2;
+    let moveSpeed = 2.2 * (1.0 + this.rageTier * 0.08);
 
     if (this.state === 'Chase') {
       if (isPlayerHiding) {
         this.state = 'SearchLastKnown';
         this.searchTimer = 6.0;
+        this.isFakingOut = Math.random() > 0.45;
+        this.fakeOutTimer = this.isFakingOut ? 4.0 : 0;
         targetPos = this.lastKnownPosition || this.group.position;
       } else {
         targetPos = playerPos;
-        moveSpeed = 4.8;
+        moveSpeed = 4.8 * (1.0 + this.rageTier * 0.08);
 
         if (distToPlayer < 2.2) {
           this.state = 'Attack';
@@ -314,21 +471,32 @@ export class StalkerEntity {
       targetPos = playerPos;
       moveSpeed = 1.6;
       if (distToPlayer < 7.0) {
-        // Disengage or linger eerily
         this.state = 'Patrol';
       }
     } else if (this.state === 'InvestigateNoise') {
       if (this.lastKnownPosition) {
         targetPos = this.lastKnownPosition;
-        moveSpeed = 3.2;
+        moveSpeed = 3.2 * (1.0 + this.rageTier * 0.08);
         if (this.group.position.distanceTo(targetPos) < 1.8) {
           this.state = 'SearchLastKnown';
           this.searchTimer = 5.0;
+          this.isFakingOut = Math.random() > 0.4;
+          this.fakeOutTimer = this.isFakingOut ? 4.0 : 0;
         }
       } else {
         this.state = 'Patrol';
       }
     } else if (this.state === 'SearchLastKnown') {
+      // Fake-Out Departures (#22)
+      if (this.isFakingOut) {
+        this.fakeOutTimer -= dt;
+        // Pause dead silent
+        if (this.fakeOutTimer <= 0) {
+          this.isFakingOut = false;
+        }
+        return;
+      }
+
       this.searchTimer -= dt;
       // Head scan
       this.head.rotation.y = Math.sin(this.walkCycleTimer * 2.5) * 0.9;
@@ -339,9 +507,36 @@ export class StalkerEntity {
     } else { // Patrol
       if (this.waypoints.length > 0) {
         targetPos = this.waypoints[this.currentWaypointIndex];
-        moveSpeed = this.stage === 1 ? 1.8 : 2.4;
+        moveSpeed = (this.stage === 1 ? 1.8 : 2.4) * (1.0 + this.rageTier * 0.08);
         if (this.group.position.distanceTo(targetPos) < 1.8) {
           this.currentWaypointIndex = (this.currentWaypointIndex + 1) % this.waypoints.length;
+        }
+      }
+    }
+
+    // Door collision & interaction check before moving
+    for (const door of this.interactiveDoors) {
+      if (!door.extraData?.isOpen) {
+        const distDoor = this.group.position.distanceTo(door.position);
+        if (distDoor < 2.4) {
+          if (door.extraData?.isBarricaded) {
+            // Stalker starts violently bashing barricaded door (#14)
+            this.bashingDoorObj = door;
+            this.bashingBarricadeTimer = 6.0;
+            return;
+          } else if (!door.extraData?.isLocked) {
+            // Crack door and peek glowing eyes through (#21)
+            this.isPeekingDoor = true;
+            this.doorPeekingTimer = 1.8;
+            this.peekingDoorObj = door;
+            const hinge = door.extraData?.hingeGroup as THREE.Group;
+            if (hinge) {
+              hinge.rotation.y = -0.25; // cracked open 15 degrees
+              hinge.updateMatrixWorld(true);
+            }
+            this.soundSynth.playDoorCreak();
+            return;
+          }
         }
       }
     }
@@ -351,7 +546,51 @@ export class StalkerEntity {
     dir.y = 0;
     if (dir.lengthSq() > 0.01) {
       dir.normalize();
-      this.group.position.addScaledVector(dir, moveSpeed * dt);
+      const desiredPos = this.group.position.clone().addScaledVector(dir, moveSpeed * dt);
+
+      // Resolve sliding collisions against wall colliders
+      if (this.wallColliders.length > 0) {
+        const radius = 0.55;
+        const curX = this.group.position.x;
+        const curZ = this.group.position.z;
+        let nextX = desiredPos.x;
+        let nextZ = desiredPos.z;
+        const minY = this.group.position.y;
+        const maxY = this.group.position.y + 4.0;
+
+        // Resolve X
+        for (const box of this.wallColliders) {
+          if (box.min.y <= maxY && box.max.y >= minY) {
+            if (
+              box.min.x - radius < nextX && nextX < box.max.x + radius &&
+              box.min.z - radius < curZ && curZ < box.max.z + radius
+            ) {
+              if (curX <= box.min.x) nextX = Math.min(nextX, box.min.x - radius);
+              else if (curX >= box.max.x) nextX = Math.max(nextX, box.max.x + radius);
+              else nextX = curX;
+            }
+          }
+        }
+
+        // Resolve Z
+        for (const box of this.wallColliders) {
+          if (box.min.y <= maxY && box.max.y >= minY) {
+            if (
+              box.min.x - radius < nextX && nextX < box.max.x + radius &&
+              box.min.z - radius < nextZ && nextZ < box.max.z + radius
+            ) {
+              if (curZ <= box.min.z) nextZ = Math.min(nextZ, box.min.z - radius);
+              else if (curZ >= box.max.z) nextZ = Math.max(nextZ, box.max.z + radius);
+              else nextZ = curZ;
+            }
+          }
+        }
+
+        this.group.position.x = nextX;
+        this.group.position.z = nextZ;
+      } else {
+        this.group.position.copy(desiredPos);
+      }
 
       // Rotate smoothly toward travel heading
       const targetAngle = Math.atan2(dir.x, dir.z);

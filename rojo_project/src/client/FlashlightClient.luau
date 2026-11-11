@@ -1,11 +1,14 @@
 --!strict
 --[[
     FlashlightClient.luau
-    First-person dynamic flashlight & lantern system:
-    - Attached SpotLight following camera look vector smoothly
-    - Client-side battery meter and degradation
-    - Ominous flicker effect when battery < 20% or Stalker is near
-    - Replicates state to server so Stalker can detect light cone in dark rooms
+    Phase 2: Flashlight & Dynamic Lighting System
+    Architecture: Rojo Client Module (StarterPlayerScripts.Client.FlashlightClient)
+
+    Features:
+    - Smooth SpotLight attachment following camera look vector
+    - Battery degradation and low-battery flicker effect (<20%)
+    - Ominous flicker when Stalker is within proximity
+    - Replicates flashlight state to server so Stalker sight cone is dynamically magnified
 ]]
 
 local Players = game:GetService("Players")
@@ -41,6 +44,12 @@ function FlashlightClient.Init()
         if input.KeyCode == Enum.KeyCode.F then
             FlashlightClient.Toggle()
         end
+    end)
+
+    -- Listen for battery reload updates from server
+    local batEvent = Net.ClientGetEvent("BatteryUpdated")
+    batEvent.OnClientEvent:Connect(function(amount)
+        FlashlightClient.ReloadBattery(amount)
     end)
 
     RunService.RenderStepped:Connect(function(dt)
@@ -79,7 +88,6 @@ end
 
 function FlashlightClient.Toggle()
     if battery <= 0 and not isOn then
-        -- Click sound on dead battery
         return
     end
 
@@ -95,7 +103,7 @@ end
 function FlashlightClient.Update(dt: number)
     if not flashlightPart or not spotLight then return end
 
-    -- Follow camera position & orientation
+    -- Follow camera position & orientation smoothly
     flashlightPart.CFrame = camera.CFrame * CFrame.new(0.6, -0.4, -0.5)
 
     if isOn then
@@ -107,7 +115,7 @@ function FlashlightClient.Update(dt: number)
             Net.FireServer("ToggleFlashlight", false)
         end
 
-        -- Low battery flicker
+        -- Low battery flicker (< 20%)
         if battery <= GameConfig.PLAYER.BATTERY_FLICKER_THRESHOLD then
             flickerTimer += dt
             if flickerTimer > 0.15 then

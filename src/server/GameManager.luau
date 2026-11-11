@@ -163,6 +163,15 @@ function GameManager.Init()
         end
     end)
 
+    -- Padlock & Crouch events
+    local toggleCrouchEvent = Net.ServerGetEvent("ToggleCrouch")
+    toggleCrouchEvent.OnServerEvent:Connect(function(player, isCrouching)
+        local stats = currentSession.Players[player.UserId]
+        if stats then
+            stats.IsCrouching = isCrouching
+        end
+    end)
+
     print("[GameManager] Initialization complete. Code generated:", currentSession.PadlockCode)
 end
 
@@ -179,6 +188,7 @@ function GameManager.OnPlayerAdded(player: Player)
         MaxBattery = GameConfig.PLAYER.BATTERY_MAX,
         IsFlashlightOn = false,
         IsSprinting = false,
+        IsCrouching = false,
         IsHiding = false,
         HidingSpotId = nil,
         IsDowned = false,
@@ -186,6 +196,10 @@ function GameManager.OnPlayerAdded(player: Player)
         Inventory = {},
         EquippedSlot = 1,
         AdrenalineChargesRemaining = 1,
+        EquippedPerk = "None",
+        IsWounded = false,
+        IsHoldingBreath = false,
+        Oxygen = 100,
     }
     currentSession.Players[player.UserId] = stats
     currentSession.PlayerCount = #Players:GetPlayers()

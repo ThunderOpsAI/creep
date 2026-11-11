@@ -2,13 +2,22 @@
 --[[
     Types.luau
     Central strict type definitions for CRAWLSPACE: Appalachian Gothic Horror.
-    Covers Game State, Player Stats, Solo Challenges, Stalker AI FSM, Network Packets,
-    and Puzzle / Greybox Object Tags.
+    Architecture: Rojo Shared Module (ReplicatedStorage.Shared.Types)
+
+    Covers:
+    - LevelAct & PlayerMode ("Solo" vs "Coop")
+    - PlayerStats & Inventory (Stamina, Sanity, Battery, Hiding, Downed state)
+    - Dynamic DifficultyScalingConfig & Scaled GameState accounting for player count
+    - LoneSurvivorChallenges (Solo run modifiers & point multipliers)
+    - MonsterState FSM & Sensory perception structures
+    - Network payloads and CollectionService interaction tags
 ]]
 
 export type LevelAct = "Lobby" | "Act1_Appalachian" | "Act2_Gothic"
 
-export type ItemType = 
+export type PlayerMode = "Solo" | "Coop"
+
+export type ItemType =
     | "Flashlight"
     | "Battery"
     | "Fuse"
@@ -17,6 +26,28 @@ export type ItemType =
     | "Flare"
     | "OccultWard"
     | "GateKey"
+    | "ShedKey"
+    | "EstateKey"
+    | "BoltCutters"
+    | "PolaroidCamera"
+    | "GlassBottle"
+    | "Laudanum"
+    | "Bandage"
+    | "VHSTape"
+    | "PlankBarricade"
+
+export type SurvivalPerk =
+    | "None"
+    | "TunnelRat"
+    | "GreasedHinges"
+    | "Eveready"
+    | "IronNerves"
+
+export type DirectorMutator =
+    | "ZippoOnly"
+    | "Monochrome1974"
+    | "RelentlessStalker"
+    | "FragileSanity"
 
 export type InventoryItem = {
     Id: string,
@@ -39,12 +70,18 @@ export type PlayerStats = {
     MaxBattery: number,
     IsFlashlightOn: boolean,
     IsSprinting: boolean,
+    IsCrouching: boolean,
     IsHiding: boolean,
     HidingSpotId: string?,
     IsDowned: boolean,
     DownedTimer: number,
     Inventory: { InventoryItem },
     EquippedSlot: number,
+    AdrenalineChargesRemaining: number, -- Solo second wind escape charges
+    EquippedPerk: SurvivalPerk?,
+    IsWounded: boolean?,
+    IsHoldingBreath: boolean?,
+    Oxygen: number?,
 }
 
 export type MonsterState =
@@ -64,10 +101,29 @@ export type StalkerSensoryData = {
     LastKnownPosition: Vector3?,
     AlertLevel: number, -- 0 to 100
     HearingSensitivity: number,
-    SightConeAngle: number,
-    SightRange: number,
+    SightConeAngle: number, -- Degrees
+    SightRange: number, -- Studs
     IsStunned: boolean,
     StunTimeRemaining: number,
+}
+
+-- Difficulty Scaling representation dynamically calculated per player count
+export type DifficultyScalingConfig = {
+    PlayerCount: number,
+    IsSolo: boolean,
+    FusesRequired: number,
+    SealsRequired: number,
+    MonsterHearingSensitivity: number, -- Multiplier on noise detection radius
+    MonsterPatrolSpeed: number,
+    MonsterChaseSpeed: number,
+    MonsterSearchDuration: number,
+    MonsterSightRange: number,
+    MonsterSightConeAngle: number,
+    DownedBleedoutTime: number, -- Bleedout duration in Co-op before elimination
+    ReviveChannelTime: number,
+    AdrenalineReviveCount: number, -- 1 in Solo mode, 0 in Co-op
+    StunItemDurationBonus: number, -- Bonus seconds added to flare stun in Solo
+    SanityDrainRateMultiplier: number,
 }
 
 export type LoneSurvivorChallengeId =
@@ -86,14 +142,18 @@ export type LoneSurvivorChallenge = {
     IsCompleted: boolean,
 }
 
-export type GameSession = {
+-- Central authoritative GameState / GameSession accounting for Solo vs. Co-op
+export type GameState = {
     SessionId: string,
     Act: LevelAct,
-    Players: { [number]: PlayerStats },
-    PlayerCount: number,
+    PlayerMode: PlayerMode,
+    PlayerCount: number, -- 1 to 4 players
     IsSolo: boolean,
     StartTime: number,
     ElapsedTime: number,
+    Difficulty: DifficultyScalingConfig,
+    Players: { [number]: PlayerStats },
+    DownedPlayerCount: number,
     FusesCollected: number,
     FusesRequired: number,
     IsGeneratorRestored: boolean,
@@ -109,6 +169,8 @@ export type GameSession = {
         BatteryConsumed: number,
         ChasesSurvived: number,
         StunsLanded: number,
+        DownedEventsCount: number,
+        SuccessfulRevivesCount: number,
     },
 }
 
@@ -116,7 +178,7 @@ export type NoiseEvent = {
     SourcePosition: Vector3,
     LoudnessRadius: number,
     SourcePlayer: Player?,
-    Reason: "Sprint" | "PuzzleFailed" | "BreakerToggle" | "FlareDrop" | "WardrobeExit",
+    Reason: "Sprint" | "PuzzleFailed" | "BreakerToggle" | "FlareDrop" | "WardrobeExit" | "GlassHazard" | "ChainHazard" | "SoundDecoy" | "VentKick" | "DynamoCrank" | "BottleShatter" | "BoneChime" | "HeadBang" | "RadioStatic" | "CameraFlash",
 }
 
 export type InteractionType =
@@ -128,6 +190,20 @@ export type InteractionType =
     | "LoreNote"
     | "RitualSeal"
     | "RevivePlayer"
+    | "SoundDecoy"
+    | "ShortcutLatch"
+    | "RotaryPhone"
+    | "VentGrate"
+    | "SteamValve"
+    | "DropChute"
+    | "Dumbwaiter"
+    | "OccultBook"
+    | "StormShutter"
+    | "Drawer"
+    | "BoneChime"
+    | "PerkWorkbench"
+    | "VHSTapeDeck"
+    | "HeavyGateLever"
 
 export type InteractionPayload = {
     TargetInstance: Instance,

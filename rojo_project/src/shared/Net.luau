@@ -2,8 +2,10 @@
 --[[
     Net.luau
     Clean, type-safe network layer for CRAWLSPACE: Appalachian Gothic Horror.
+    Architecture: Rojo Shared Module (ReplicatedStorage.Shared.Net)
+
     Auto-bootstraps RemoteEvents & RemoteFunctions in ReplicatedStorage.GameRemotes
-    with server validation, rate-limiting, and strict Luau typing.
+    with strict Luau typing, server validation, rate-limiting, and safe client retrieval.
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -13,6 +15,7 @@ local REMOTES_FOLDER_NAME = "GameRemotes"
 
 export type EventName =
     | "ToggleFlashlight"
+    | "ToggleCrouch"
     | "InteractRequest"
     | "EnterHiding"
     | "ExitHiding"
@@ -27,6 +30,18 @@ export type EventName =
     | "GameStateSync"
     | "SanityUpdated"
     | "BatteryUpdated"
+    | "CrawlspaceVentKick"
+    | "HoldBreath"
+    | "DynamoCharge"
+    | "CameraFlash"
+    | "ThrowBottle"
+    | "BarricadeDoor"
+    | "RadioPing"
+    | "EquipPerk"
+    | "DisarmTrap"
+    | "DrawerInteracted"
+    | "DumbwaiterMove"
+    | "SteamValveToggle"
 
 export type FunctionName =
     | "GetSessionState"
@@ -108,6 +123,15 @@ function Net.FireAllClientsExcept(excludedPlayer: Player, name: EventName, ...: 
             event:FireClient(player, ...)
         end
     end
+end
+
+-- Server distance validation helper (anti-exploit)
+function Net.ValidateDistance(player: Player, targetPosition: Vector3, maxStuds: number): boolean
+    local character = player.Character
+    if not character then return false end
+    local rootPart = character:FindFirstChild("HumanoidRootPart") :: BasePart?
+    if not rootPart then return false end
+    return (rootPart.Position - targetPosition).Magnitude <= maxStuds
 end
 
 -- ==================== CLIENT IMPLEMENTATIONS ====================

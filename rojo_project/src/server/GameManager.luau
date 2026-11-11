@@ -1,18 +1,21 @@
 --!strict
 --[[
     GameManager.luau
-    Authoritative server game loop for CRAWLSPACE: Appalachian Gothic Horror.
+    Phase 1: Session Management, Pod Queues & Dynamic Difficulty Scaling
+    Authoritative server loop for CRAWLSPACE: Appalachian Gothic Horror.
+    Architecture: Rojo Server Module (ServerScriptService.Server.GameManager)
+
     Handles:
-    - Lobby Pod touch detection & countdowns
+    - Lobby Pod touch detection & countdowns (1-4 Co-op Pod vs. Solo Challenge Pod)
     - Studio Local-Test Mode (seamless local transition without TeleportService errors)
-    - Dynamic Solo scaling vs. Co-op party scaling
+    - Dynamic Solo scaling vs. Co-op party scaling using GameConfig.CalculateDifficulty
     - Lone Survivor Challenge initialization and tracking
     - Act transitions (Lobby -> Act I Appalachian Estate -> Act II Gothic Crypt -> Victory)
+    - Dynamic randomized 4-digit padlock code generation and lore note injection
 ]]
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
-local TeleportService = game:GetService("TeleportService")
 local Workspace = game:GetService("Workspace")
 
 local Types = require(game:GetService("ReplicatedStorage"):WaitForChild("Shared"):WaitForChild("Types") :: ModuleScript)
@@ -22,14 +25,19 @@ local ProceduralGreyboxBuilder = require(script.Parent.ProceduralGreyboxBuilder)
 
 local GameManager = {}
 
-local currentSession: Types.GameSession = {
+local initialDifficulty = GameConfig.CalculateDifficulty(1, false)
+
+local currentSession: Types.GameState = {
     SessionId = "SESSION_" .. tostring(os.time()),
     Act = "Lobby",
-    Players = {},
+    PlayerMode = "Coop",
     PlayerCount = 0,
     IsSolo = false,
     StartTime = 0,
     ElapsedTime = 0,
+    Difficulty = initialDifficulty,
+    Players = {},
+    DownedPlayerCount = 0,
     FusesCollected = 0,
     FusesRequired = 3,
     IsGeneratorRestored = false,
@@ -45,6 +53,8 @@ local currentSession: Types.GameSession = {
         BatteryConsumed = 0,
         ChasesSurvived = 0,
         StunsLanded = 0,
+        DownedEventsCount = 0,
+        SuccessfulRevivesCount = 0,
     },
 }
 
@@ -68,8 +78,8 @@ function GameManager.Init()
     -- Build Greybox environment
     local lobby = ProceduralGreyboxBuilder.BuildLobby()
     local act1 = ProceduralGreyboxBuilder.BuildAct1()
-    local act2 = ProceduralGreyboxBuilder.BuildAct2()
-    local stalkerRig = ProceduralGreyboxBuilder.BuildStalkerRig()
+    ProceduralGreyboxBuilder.BuildAct2()
+    ProceduralGreyboxBuilder.BuildStalkerRig()
 
     -- Generate Padlock Code
     currentSession.PadlockCode = generatePadlockCode()
@@ -153,6 +163,15 @@ function GameManager.Init()
         end
     end)
 
+    -- Padlock & Crouch events
+    local toggleCrouchEvent = Net.ServerGetEvent("ToggleCrouch")
+    toggleCrouchEvent.OnServerEvent:Connect(function(player, isCrouching)
+        local stats = currentSession.Players[player.UserId]
+        if stats then
+            stats.IsCrouching = isCrouching
+        end
+    end)
+
     print("[GameManager] Initialization complete. Code generated:", currentSession.PadlockCode)
 end
 
@@ -169,12 +188,18 @@ function GameManager.OnPlayerAdded(player: Player)
         MaxBattery = GameConfig.PLAYER.BATTERY_MAX,
         IsFlashlightOn = false,
         IsSprinting = false,
+        IsCrouching = false,
         IsHiding = false,
         HidingSpotId = nil,
         IsDowned = false,
         DownedTimer = 0,
         Inventory = {},
         EquippedSlot = 1,
+        AdrenalineChargesRemaining = 1,
+        EquippedPerk = "None",
+        IsWounded = false,
+        IsHoldingBreath = false,
+        Oxygen = 100,
     }
     currentSession.Players[player.UserId] = stats
     currentSession.PlayerCount = #Players:GetPlayers()
@@ -209,7 +234,7 @@ function GameManager.OnQueueUpdated(queueType: "Coop" | "Solo")
             end
         end
         if count >= 1 and not isCountdownActive then
-            GameManager.StartPodCountdown(queueType, GameConfig.POD_COUNTDOWN_SECONDS)
+            GameManager.StartPodCountdown(queueType, GameConfig.COOP_POD_COUNTDOWN_SECONDS)
         end
     else
         local pod = lobby:FindFirstChild("SoloQueuePod")
@@ -243,37 +268,30 @@ end
 
 function GameManager.LaunchGame(queueType: "Coop" | "Solo")
     local isSolo = (queueType == "Solo")
+    local activePlayers = if isSolo then 1 else math.max(1, #Players:GetPlayers())
+    
     currentSession.IsSolo = isSolo
+    currentSession.PlayerMode = if isSolo then "Solo" else "Coop"
     currentSession.Act = "Act1_Appalachian"
     currentSession.StartTime = os.time()
     currentSession.ElapsedTime = 0
 
-    -- Apply difficulty scaling
+    -- Dynamic Difficulty Scaling calculation
+    local diff = GameConfig.CalculateDifficulty(activePlayers, isSolo)
+    currentSession.Difficulty = diff
+    currentSession.FusesRequired = diff.FusesRequired
+    currentSession.SealsRequired = diff.SealsRequired
+
     if isSolo then
-        currentSession.FusesRequired = GameConfig.DIFFICULTY_SCALING.SOLO.FusesRequired
-        currentSession.SealsRequired = GameConfig.ACT2.SealsRequiredSolo
-        -- Initialize Lone Survivor Challenges
-        for id, chal in pairs(GameConfig.LONE_SURVIVOR_CHALLENGES) do
-            currentSession.SoloChallenges[id] = {
-                Id = chal.Id,
-                Title = chal.Title,
-                Description = chal.Description,
-                RewardTitle = chal.RewardTitle,
-                ScoreMultiplier = chal.ScoreMultiplier,
-                IsFailed = false,
-                IsCompleted = false,
-            }
-        end
-        print("[GameManager] Solo mode initialized with Lone Survivor challenges.")
+        currentSession.SoloChallenges = GameConfig.GetInitialSoloChallenges()
+        print(string.format("[GameManager] Solo mode launched! Fuses: %d, Seals: %d, Hearing: %.2f", diff.FusesRequired, diff.SealsRequired, diff.MonsterHearingSensitivity))
     else
-        currentSession.FusesRequired = GameConfig.DIFFICULTY_SCALING.COOP.FusesRequired
-        currentSession.SealsRequired = GameConfig.ACT2.SealsRequiredCoop
         currentSession.SoloChallenges = {}
-        print("[GameManager] Co-op mode initialized.")
+        print(string.format("[GameManager] Co-op mode launched for %d players! Fuses: %d, Seals: %d, ChaseSpeed: %.1f", activePlayers, diff.FusesRequired, diff.SealsRequired, diff.MonsterChaseSpeed))
     end
 
-    -- Teleport / Local Transition to Act 1 Porch
-    local act1SpawnPosition = Vector3.new(0, 4, 155) -- In front of porch
+    -- Teleport / Local Transition to Act 1 Porch (Seamless Studio test mode)
+    local act1SpawnPosition = Vector3.new(0, 4, 155)
     for _, player in ipairs(Players:GetPlayers()) do
         local character = player.Character
         if character and character:FindFirstChild("HumanoidRootPart") then
@@ -286,7 +304,7 @@ function GameManager.LaunchGame(queueType: "Coop" | "Solo")
     Net.FireAllClients("GameStateSync", currentSession)
 end
 
-function GameManager.GetSession(): Types.GameSession
+function GameManager.GetSession(): Types.GameState
     return currentSession
 end
 

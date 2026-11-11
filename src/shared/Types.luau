@@ -26,6 +26,28 @@ export type ItemType =
     | "Flare"
     | "OccultWard"
     | "GateKey"
+    | "ShedKey"
+    | "EstateKey"
+    | "BoltCutters"
+    | "PolaroidCamera"
+    | "GlassBottle"
+    | "Laudanum"
+    | "Bandage"
+    | "VHSTape"
+    | "PlankBarricade"
+
+export type SurvivalPerk =
+    | "None"
+    | "TunnelRat"
+    | "GreasedHinges"
+    | "Eveready"
+    | "IronNerves"
+
+export type DirectorMutator =
+    | "ZippoOnly"
+    | "Monochrome1974"
+    | "RelentlessStalker"
+    | "FragileSanity"
 
 export type InventoryItem = {
     Id: string,
@@ -48,6 +70,7 @@ export type PlayerStats = {
     MaxBattery: number,
     IsFlashlightOn: boolean,
     IsSprinting: boolean,
+    IsCrouching: boolean,
     IsHiding: boolean,
     HidingSpotId: string?,
     IsDowned: boolean,
@@ -55,6 +78,10 @@ export type PlayerStats = {
     Inventory: { InventoryItem },
     EquippedSlot: number,
     AdrenalineChargesRemaining: number, -- Solo second wind escape charges
+    EquippedPerk: SurvivalPerk?,
+    IsWounded: boolean?,
+    IsHoldingBreath: boolean?,
+    Oxygen: number?,
 }
 
 export type MonsterState =
@@ -151,7 +178,7 @@ export type NoiseEvent = {
     SourcePosition: Vector3,
     LoudnessRadius: number,
     SourcePlayer: Player?,
-    Reason: "Sprint" | "PuzzleFailed" | "BreakerToggle" | "FlareDrop" | "WardrobeExit",
+    Reason: "Sprint" | "PuzzleFailed" | "BreakerToggle" | "FlareDrop" | "WardrobeExit" | "GlassHazard" | "ChainHazard" | "SoundDecoy" | "VentKick" | "DynamoCrank" | "BottleShatter" | "BoneChime" | "HeadBang" | "RadioStatic" | "CameraFlash",
 }
 
 export type InteractionType =
@@ -163,6 +190,20 @@ export type InteractionType =
     | "LoreNote"
     | "RitualSeal"
     | "RevivePlayer"
+    | "SoundDecoy"
+    | "ShortcutLatch"
+    | "RotaryPhone"
+    | "VentGrate"
+    | "SteamValve"
+    | "DropChute"
+    | "Dumbwaiter"
+    | "OccultBook"
+    | "StormShutter"
+    | "Drawer"
+    | "BoneChime"
+    | "PerkWorkbench"
+    | "VHSTapeDeck"
+    | "HeavyGateLever"
 
 export type InteractionPayload = {
     TargetInstance: Instance,

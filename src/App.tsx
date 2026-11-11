@@ -72,9 +72,14 @@ export default function App() {
     }
   };
 
-  const handleStartSolo = () => {
+  const handleStartSolo = (
+    mutators: { zippoOnly: boolean; monochromeVHS: boolean; relentlessStalker: boolean; fragileSanity: boolean },
+    isBlueLantern: boolean
+  ) => {
     setShowTitleScreen(false);
     if (engineRef.current) {
+      engineRef.current.stats.soloMutators = mutators;
+      engineRef.current.stats.isBlueLantern = isBlueLantern;
       engineRef.current.soundSynth.activate();
       engineRef.current.startAct1(true);
     }
@@ -83,8 +88,7 @@ export default function App() {
   const handleStartCoop = () => {
     setShowTitleScreen(false);
     if (engineRef.current) {
-      engineRef.current.soundSynth.activate();
-      engineRef.current.startAct1(false);
+      engineRef.current.enterLobby();
     }
   };
 
@@ -126,6 +130,7 @@ export default function App() {
           onStartSolo={handleStartSolo}
           onStartCoop={handleStartCoop}
           onOpenRojoHub={() => setShowRojoHub(true)}
+          lanternUnlocked={stats.lanternSkinUnlocked}
         />
       )}
 

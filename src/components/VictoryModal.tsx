@@ -1,5 +1,5 @@
 import React from 'react';
-import { Award, RotateCcw, BookOpen, CheckCircle } from 'lucide-react';
+import { Award, RotateCcw, BookOpen, Star, Sparkles } from 'lucide-react';
 import { GameStats } from '../game/systems/GameState';
 
 interface VictoryModalProps {
@@ -11,57 +11,113 @@ interface VictoryModalProps {
 export const VictoryModal: React.FC<VictoryModalProps> = ({ stats, onRestart, onOpenRojoHub }) => {
   const isIronLungsPassed = stats.isSolo && !stats.soloChallenges.ironLungsFailed;
   const isBlackoutPassed = stats.isSolo && stats.soloChallenges.blackoutUsedBattery < 30;
+  const rank = stats.runStats.finalRank || 'A';
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/95 p-4 animate-in fade-in duration-300">
-      <div className="max-w-lg w-full bg-[#121614] border-2 border-emerald-900/80 rounded-xl p-8 text-center shadow-2xl">
-        <div className="w-16 h-16 mx-auto rounded-full bg-emerald-950/50 border border-emerald-700/60 flex items-center justify-center text-emerald-400 mb-6">
-          <Award className="w-8 h-8" />
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/95 p-4 overflow-y-auto animate-in fade-in duration-300">
+      <div className="max-w-2xl w-full bg-[#f4ebd0] text-[#1c1917] border-4 border-[#3c2a1e] rounded p-6 shadow-2xl font-serif my-8">
+        {/* Newspaper Masthead (#47) */}
+        <div className="border-b-4 border-[#1c1917] pb-3 text-center">
+          <div className="flex justify-between items-center text-[10px] font-mono uppercase tracking-widest text-stone-600 border-b border-stone-400 pb-1 mb-2">
+            <span>VOL. XLII NO. 312</span>
+            <span>HARLAN COUNTY, KENTUCKY · MONDAY, NOVEMBER 11, 1974</span>
+            <span>PRICE 15 CENTS</span>
+          </div>
+          <h1 className="text-4xl sm:text-5xl font-black tracking-tight uppercase font-serif leading-none">
+            HARLAN COUNTY GAZETTE
+          </h1>
+          <p className="text-xs italic text-stone-700 mt-1">
+            "Serving Appalachian Coal Mining Communities and the Cumberland Gap Since 1932"
+          </p>
         </div>
 
-        <h2 className="text-3xl font-serif font-black tracking-widest uppercase text-emerald-400 mb-2">
-          SURVIVED THE DESCENT
-        </h2>
-        <p className="text-stone-300 text-sm font-serif leading-relaxed mb-6">
-          You shattered the final occult seal and emerged through the mountain fissures as dawn broke over the Appalachian pines.
-        </p>
+        {/* Banner Headline */}
+        <div className="my-4 text-center border-b-2 border-stone-400 pb-3">
+          <h2 className="text-2xl sm:text-3xl font-black uppercase leading-tight tracking-tight">
+            SURVIVOR RECOUNTS APPALACHIAN HORROR: "SOMETHING IS DRAGGING IN THE WALLS"
+          </h2>
+          <p className="text-sm italic text-stone-800 mt-1">
+            Local Investigator Flees Infamous Blackwood Hollow Estate Through Forgotten 19th Century Crypts
+          </p>
+        </div>
 
-        {/* Challenge Badges for Solo Runs */}
-        {stats.isSolo && (
-          <div className="mb-6 p-4 bg-black/60 border border-emerald-900/60 rounded text-left space-y-2">
-            <span className="text-[10px] font-mono uppercase tracking-wider text-emerald-500 font-bold">
-              Lone Survivor Challenges
-            </span>
-            <div className="flex items-center justify-between text-xs font-mono">
-              <span className={isIronLungsPassed ? 'text-emerald-300' : 'text-stone-500 line-through'}>
-                Iron Lungs (Never Hid in Wardrobes)
-              </span>
-              <span className={isIronLungsPassed ? 'text-emerald-400 font-bold' : 'text-stone-600'}>
-                {isIronLungsPassed ? '+1.5x Multiplier [UNLOCKED]' : 'FAILED'}
-              </span>
-            </div>
-            <div className="flex items-center justify-between text-xs font-mono">
-              <span className={isBlackoutPassed ? 'text-emerald-300' : 'text-stone-500 line-through'}>
-                Blackout (&lt;30% Battery Consumed)
-              </span>
-              <span className={isBlackoutPassed ? 'text-emerald-400 font-bold' : 'text-stone-600'}>
-                {isBlackoutPassed ? '+1.75x Multiplier [UNLOCKED]' : 'FAILED'}
-              </span>
+        {/* Two-Column Newspaper Article Body */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs leading-relaxed text-stone-800 mb-6">
+          <div>
+            <p className="first-letter:text-3xl first-letter:font-bold first-letter:float-left first-letter:mr-1">
+              BLACKWOOD HOLLOW — Authorities confirmed early this morning that an investigator dispatched into the long-abandoned Blackwood mountain estate has emerged alive after enduring an unfathomable trial beneath the timbers.
+            </p>
+            <p className="mt-2">
+              According to field records, the survivor utilized cramped foundation trenches and wall-stud crawl spaces to evade an 8-foot-tall porcelain-masked prowler that has haunted local folklore for fifty years.
+            </p>
+          </div>
+
+          <div className="border-l border-stone-300 pl-4">
+            <h3 className="font-bold uppercase tracking-wider text-stone-900 border-b border-stone-300 pb-1 mb-1.5 font-mono text-[11px]">
+              OFFICIAL INVESTIGATION REPORT
+            </h3>
+            <ul className="space-y-1 font-mono text-[11px]">
+              <li className="flex justify-between">
+                <span>INVESTIGATOR RANK:</span>
+                <span className="font-bold text-base text-emerald-800 flex items-center gap-1">
+                  <Star className="w-4 h-4 fill-emerald-700" /> GRADE {rank}
+                </span>
+              </li>
+              <li className="flex justify-between">
+                <span>COMPLETION TIME:</span>
+                <span className="font-bold">{stats.runStats.completionTime || 284}s</span>
+              </li>
+              <li className="flex justify-between">
+                <span>CRAWL SPACE ESCAPES:</span>
+                <span className="font-bold">{stats.runStats.crawlspaceEscapes || 4} Times</span>
+              </li>
+              <li className="flex justify-between">
+                <span>VHS TAPES RECOVERED:</span>
+                <span className="font-bold">{stats.vhsTapesCollected} / 3</span>
+              </li>
+              <li className="flex justify-between">
+                <span>EQUIPPED PERK:</span>
+                <span className="font-bold">{stats.equippedPerk}</span>
+              </li>
+            </ul>
+          </div>
+        </div>
+
+        {/* Unlockable Lantern Skin Notice (#50) */}
+        {stats.lanternSkinUnlocked && (
+          <div className="mb-6 p-3 bg-cyan-950/20 border border-cyan-800/60 rounded text-cyan-950 text-xs font-mono flex items-center gap-2">
+            <Sparkles className="w-4 h-4 text-cyan-700 shrink-0" />
+            <div>
+              <span className="font-bold uppercase tracking-wider">RANK {rank} REWARD UNLOCKED:</span> Consecrated Blue Occult Lantern Skin is now active!
             </div>
           </div>
         )}
 
-        <div className="flex gap-3">
+        {/* Act III Teaser Banner (#50) */}
+        <div className="mb-6 p-3 bg-[#241a13] border-2 border-[#5c4033] rounded text-stone-200 text-center font-mono">
+          <div className="text-[10px] uppercase tracking-widest text-amber-400 font-bold mb-1">
+            POST-CREDITS TEASER // CASE FILE 1975
+          </div>
+          <div className="text-sm font-bold text-amber-200">
+            "ACT III: THE BLACKWOOD COAL MINES — DEEP SHAFT COMMENCING SOON"
+          </div>
+          <p className="text-[10px] text-stone-400 mt-1">
+            The screams continue three hundred feet below sea level.
+          </p>
+        </div>
+
+        {/* Buttons */}
+        <div className="flex gap-3 font-mono text-xs">
           <button
             onClick={onRestart}
-            className="flex-1 py-3 px-4 bg-emerald-950 hover:bg-emerald-900 border border-emerald-700 text-emerald-100 font-serif font-bold rounded flex items-center justify-center gap-2 transition-colors shadow-lg"
+            className="flex-1 py-3 px-4 bg-[#2b1f17] hover:bg-[#1a120c] text-amber-100 font-bold rounded flex items-center justify-center gap-2 transition-colors shadow-lg"
           >
             <RotateCcw className="w-4 h-4" />
             <span>Return to Safe House</span>
           </button>
           <button
             onClick={onOpenRojoHub}
-            className="py-3 px-4 bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 font-mono text-xs rounded transition-colors flex items-center gap-1.5"
+            className="py-3 px-4 bg-stone-300 hover:bg-stone-400 text-stone-900 border border-stone-500 rounded transition-colors flex items-center gap-1.5"
           >
             <BookOpen className="w-3.5 h-3.5" />
             <span>Rojo Architecture</span>

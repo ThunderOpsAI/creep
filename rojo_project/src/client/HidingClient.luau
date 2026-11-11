@@ -1,10 +1,13 @@
 --!strict
 --[[
     HidingClient.luau
-    Client wardrobe immersion experience:
+    Phase 2: Client Wardrobe & Locker Immersion
+    Architecture: Rojo Client Module (StarterPlayerScripts.Client.HidingClient)
+
+    Features:
     - Restricts camera rotation to narrow peek slit (±40° horizontal, ±15° vertical)
     - Darkens perimeter vignette and muffles environment sounds
-    - Renders heartbeat pulse & breath steadying prompt if Stalker steps near
+    - Heartbeat steadying minigame prompt if Stalker steps near wardrobe
     - [E] key to exit
 ]]
 
@@ -20,7 +23,6 @@ local HidingClient = {}
 local isHiding = false
 local currentSpot: Instance? = nil
 local camera = Workspace.CurrentCamera
-local originalCFrame: CFrame = CFrame.new()
 
 function HidingClient.Init()
     local enterEvent = Net.ClientGetEvent("EnterHiding")
@@ -38,6 +40,9 @@ function HidingClient.Init()
         if gameProcessed then return end
         if input.KeyCode == Enum.KeyCode.E and isHiding then
             Net.FireServer("ExitHiding")
+        elseif input.KeyCode == Enum.KeyCode.Space and isHiding then
+            -- Steady breath pulse input
+            Net.FireServer("HidingHeartbeatInput")
         end
     end)
 
@@ -46,7 +51,6 @@ function HidingClient.Init()
             -- Clamp camera rotation to forward-facing door slit
             local spotCFrame = if currentSpot:IsA("BasePart") then currentSpot.CFrame else currentSpot:GetPivot()
             local baseLook = spotCFrame.LookVector
-            -- Keep camera centered at wardrobe eye-level
             camera.CFrame = CFrame.new(spotCFrame.Position + Vector3.new(0, 1.5, 0), spotCFrame.Position + Vector3.new(0, 1.5, 0) + baseLook)
         end
     end)
@@ -55,8 +59,7 @@ end
 function HidingClient.OnEnterHiding(spot: Instance)
     isHiding = true
     currentSpot = spot
-    originalCFrame = camera.CFrame
-    print("[HidingClient] Entered wardrobe. Slit peek active. Press E to exit.")
+    print("[HidingClient] Entered wardrobe. Slit peek active. Press [E] to exit.")
 end
 
 function HidingClient.OnExitHiding()

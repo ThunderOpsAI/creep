@@ -256,6 +256,16 @@ GameConfig.SOUNDS = {
     BreakerSwitch = "rbxassetid://9114228020",
     FlareIgnite = "rbxassetid://9114229155",
     JumpscareStinger = "rbxassetid://9114220025",
+    VentKick = "rbxassetid://9114228450",
+    PipeSteam = "rbxassetid://9114228512",
+    WoodCreak = "rbxassetid://9114228601",
+    MannequinStep = "rbxassetid://9114228723",
+    RadioMimic = "rbxassetid://9114228811",
+    DynamoCrank = "rbxassetid://9114228944",
+    CameraFlash = "rbxassetid://9114229033",
+    BottleShatter = "rbxassetid://9114229110",
+    RadioPing = "rbxassetid://9114229202",
+    ZippoClick = "rbxassetid://9114229315",
 }
 
 -- Lighting Presets by Act
@@ -320,6 +330,23 @@ GameConfig.TAGS = {
     DefenseItem = "DefenseItemPickup",
     RitualSeal = "RitualSealGate",
     SafeZone = "OccultSafeZone",
+    SoundDecoy = "SoundDecoy",
+    HazardZone = "HazardZone",
+    ShortcutLatch = "ShortcutLatch",
+    VentGrate = "CrawlVentGrate",
+    SteamValve = "BasementSteamValve",
+    DropChute = "DropChuteEscape",
+    Dumbwaiter = "DumbwaiterShaft",
+    OccultBook = "OccultSecretBook",
+    StormShutter = "StormShutterWindow",
+    Drawer = "SearchableDrawer",
+    BoneChime = "BoneChimeTrap",
+    PerkWorkbench = "PerkWorkbench",
+    VHSTapeDeck = "VHSTapeDeck",
+    HeavyGateLever = "HeavyGateLever",
+    KeyPickup = "KeyPickup",
+    ToolPickup = "ToolPickup",
+    MedicinePickup = "MedicinePickup",
 }
 
 return GameConfig

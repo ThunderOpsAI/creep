@@ -2,7 +2,9 @@
 --[[
     init.server.luau
     Master server bootstrap for CRAWLSPACE: Appalachian Gothic Horror.
-    Orchestrates all server-authoritative subsystems in strict order:
+    Architecture: Rojo Server Entrypoint (ServerScriptService.Server.init)
+
+    Orchestrates all server-authoritative subsystems in strict dependency order:
     1. GameManager & Procedural Greybox Builder
     2. Inventory & Pickup Server
     3. Wardrobe Hiding System

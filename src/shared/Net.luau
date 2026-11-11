@@ -15,6 +15,7 @@ local REMOTES_FOLDER_NAME = "GameRemotes"
 
 export type EventName =
     | "ToggleFlashlight"
+    | "ToggleCrouch"
     | "InteractRequest"
     | "EnterHiding"
     | "ExitHiding"
@@ -29,6 +30,18 @@ export type EventName =
     | "GameStateSync"
     | "SanityUpdated"
     | "BatteryUpdated"
+    | "CrawlspaceVentKick"
+    | "HoldBreath"
+    | "DynamoCharge"
+    | "CameraFlash"
+    | "ThrowBottle"
+    | "BarricadeDoor"
+    | "RadioPing"
+    | "EquipPerk"
+    | "DisarmTrap"
+    | "DrawerInteracted"
+    | "DumbwaiterMove"
+    | "SteamValveToggle"
 
 export type FunctionName =
     | "GetSessionState"

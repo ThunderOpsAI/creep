@@ -1,10 +1,14 @@
 --!strict
 --[[
     PuzzleService.luau
-    Authoritative puzzle validation & progression system:
-    - Act I: Multi-fuse circuit breaker restoration + 4-digit cellar door padlock
-    - Act II: Gothic Ritual Seals breaking & Iron Gate portcullis unlocking
-    - Dynamic Solo vs. Co-op requirement scaling
+    Phase 4: Western Horror Puzzles & Progressive Unlocking
+    Architecture: Rojo Server Module (ServerScriptService.Server.PuzzleService)
+
+    Puzzles:
+    - Act I: Multi-fuse circuit breaker restoration to power the cellar door,
+      plus 4-digit combination padlock whose code is dynamically randomized and etched on hidden lore notes.
+    - Act II: Gothic Ritual Seals shattering to release the heavy iron portcullis gate.
+    - Dynamically scales required fuses (2 in Solo vs. 3 in Co-op) and seals (2 in Solo vs. 4 in Co-op).
 ]]
 
 local Workspace = game:GetService("Workspace")
@@ -13,12 +17,14 @@ local Types = require(game:GetService("ReplicatedStorage"):WaitForChild("Shared"
 local GameConfig = require(game:GetService("ReplicatedStorage"):WaitForChild("Shared"):WaitForChild("GameConfig") :: ModuleScript)
 local Net = require(game:GetService("ReplicatedStorage"):WaitForChild("Shared"):WaitForChild("Net") :: ModuleScript)
 local GameManager = require(script.Parent.GameManager)
+local StalkerAI = require(script.Parent.StalkerAI)
 
 local PuzzleService = {}
 
 function PuzzleService.Init()
     local interactEvent = Net.ServerGetEvent("InteractRequest")
     local submitCodeEvent = Net.ServerGetEvent("SubmitPadlockCode")
+    local ventKickEvent = Net.ServerGetEvent("CrawlspaceVentKick")
 
     interactEvent.OnServerEvent:Connect(function(player, payload)
         PuzzleService.HandleInteraction(player, payload)
@@ -26,6 +32,19 @@ function PuzzleService.Init()
 
     submitCodeEvent.OnServerEvent:Connect(function(player, enteredCode)
         PuzzleService.ValidatePadlockCode(player, enteredCode)
+    end)
+
+    ventKickEvent.OnServerEvent:Connect(function(player, ventTarget)
+        if ventTarget and ventTarget:IsA("Instance") then
+            ventTarget:SetAttribute("IsOpen", true)
+            if ventTarget:IsA("BasePart") then
+                ventTarget.CanCollide = false
+                ventTarget.Transparency = 0.8
+            end
+            local pos = if ventTarget:IsA("BasePart") then ventTarget.Position else ventTarget:GetPivot().Position
+            StalkerAI.OnNoiseDetected(pos, 32, player, "VentKick")
+            print(string.format("[PuzzleService] %s KICKED open crawl space vent grate at %s", player.Name, tostring(pos)))
+        end
     end)
 end
 
@@ -42,7 +61,8 @@ function PuzzleService.HandleInteraction(player: Player, payload: Types.Interact
             Net.FireAllClients("GameStateSync", session)
             -- Breaker makes loud electrical hum
             if player.Character and player.Character:FindFirstChild("HumanoidRootPart") then
-                Net.FireServer("NoiseEmitted", player.Character.HumanoidRootPart.Position, 30, "BreakerToggle")
+                local root = player.Character.HumanoidRootPart :: BasePart
+                StalkerAI.OnNoiseDetected(root.Position, 30, player, "BreakerToggle")
             end
         else
             print(string.format("[PuzzleService] Fusebox missing fuses (%d/%d)", session.FusesCollected, session.FusesRequired))
@@ -53,14 +73,149 @@ function PuzzleService.HandleInteraction(player: Player, payload: Types.Interact
         if target:GetAttribute("IsBroken") ~= true then
             target:SetAttribute("IsBroken", true)
             session.SealsBroken += 1
-            print(string.format("[PuzzleService] Ritual seal broken (%d/%d)", session.SealsBroken, session.SealsRequired))
+            print(string.format("[PuzzleService] Ritual seal shattered (%d/%d)", session.SealsBroken, session.SealsRequired))
             
             if session.SealsBroken >= session.SealsRequired then
                 session.IsGateUnlocked = true
                 print("[PuzzleService] ALL SEALS SHATTERED! Gothic Iron Gate unlocked!")
+                
+                -- Raise Portcullis in Workspace
+                local crypt = Workspace:FindFirstChild("Act2_GothicCrypt")
+                if crypt then
+                    local gate = crypt:FindFirstChild("GothicIronGate") :: BasePart?
+                    if gate then
+                        gate.CanCollide = false
+                        gate.Transparency = 0.5
+                    end
+                end
             end
             Net.FireAllClients("GameStateSync", session)
         end
+
+    -- Sound Decoy interaction (Sink / CRT TV)
+    elseif payload.InteractionType == "SoundDecoy" then
+        local isActive = not (target:GetAttribute("IsActive") == true)
+        target:SetAttribute("IsActive", isActive)
+        local decoyType = target:GetAttribute("DecoyType") or "decoy"
+        print(string.format("[PuzzleService] %s decoy toggled: %s", tostring(decoyType), tostring(isActive)))
+        if isActive then
+            local pos = if target:IsA("BasePart") then target.Position else target:GetPivot().Position
+            StalkerAI.OnNoiseDetected(pos, 35, nil, "SoundDecoy")
+        end
+
+    -- Shortcut Latch interaction
+    elseif payload.InteractionType == "ShortcutLatch" then
+        local act1 = Workspace:FindFirstChild("Act1_AppalachianEstate")
+        if act1 then
+            local door = act1:FindFirstChild("ShortcutDoor") :: BasePart?
+            if door then
+                door:SetAttribute("IsLocked", false)
+                print("[PuzzleService] Shortcut door to Grand Hallway unlatched!")
+            end
+        end
+        target:Destroy()
+
+    -- Interactive Door toggle (FrontDoor / ShortcutDoor)
+    elseif payload.InteractionType == "Door" then
+        if target.Name == "CellarDoor" then
+            if session.IsPadlockUnlocked and session.IsGeneratorRestored then
+                print("[PuzzleService] Player descending through cellar door to Act II.")
+            end
+        else
+            if target:GetAttribute("IsLocked") ~= true and target:GetAttribute("IsBarricaded") ~= true then
+                local isOpen = not (target:GetAttribute("IsOpen") == true)
+                target:SetAttribute("IsOpen", isOpen)
+                if target:IsA("BasePart") then
+                    target.CanCollide = not isOpen
+                    target.Transparency = if isOpen then 0.65 else 0
+                end
+                print(string.format("[PuzzleService] Door %s toggled open: %s", target.Name, tostring(isOpen)))
+            end
+        end
+
+    -- Crawlspace Vent Grate quiet unlatch (#4)
+    elseif payload.InteractionType == "VentGrate" then
+        local isOpen = not (target:GetAttribute("IsOpen") == true)
+        target:SetAttribute("IsOpen", isOpen)
+        if target:IsA("BasePart") then
+            target.CanCollide = not isOpen
+            target.Transparency = if isOpen then 0.7 else 0
+        end
+        print(string.format("[PuzzleService] Vent grate quietly toggled: %s", tostring(isOpen)))
+
+    -- Steam Valve toggle (#8)
+    elseif payload.InteractionType == "SteamValve" then
+        local isClosed = not (target:GetAttribute("IsClosed") == true)
+        target:SetAttribute("IsClosed", isClosed)
+        print(string.format("[PuzzleService] Basement boiler steam valve set closed: %s", tostring(isClosed)))
+
+    -- Drop Chute escape (#10)
+    elseif payload.InteractionType == "DropChute" then
+        if player.Character and player.Character:FindFirstChild("HumanoidRootPart") then
+            local hrp = player.Character.HumanoidRootPart :: BasePart
+            -- Teleport down to subfloor crawlspace trench
+            hrp.CFrame = CFrame.new(hrp.Position.X, -0.6, hrp.Position.Z)
+            print(string.format("[PuzzleService] %s slid down drop chute to sub-floor trench!", player.Name))
+        end
+
+    -- Dumbwaiter shaft (#16)
+    elseif payload.InteractionType == "Dumbwaiter" then
+        if player.Character and player.Character:FindFirstChild("HumanoidRootPart") then
+            local hrp = player.Character.HumanoidRootPart :: BasePart
+            local currY = hrp.Position.Y
+            local newY = if currY > 4 then 0.5 elseif currY > -0.5 then 5.0 else 0.5
+            hrp.CFrame = CFrame.new(hrp.Position.X, newY, hrp.Position.Z)
+            print(string.format("[PuzzleService] Dumbwaiter moved %s to elevation %.1f", player.Name, newY))
+        end
+
+    -- Occult Book / Secret Study Alcove (#17)
+    elseif payload.InteractionType == "OccultBook" then
+        target:SetAttribute("IsPulled", true)
+        local act1 = Workspace:FindFirstChild("Act1_AppalachianEstate")
+        if act1 then
+            local secretWall = act1:FindFirstChild("SecretBookcaseWall") :: BasePart?
+            if secretWall then
+                secretWall.CanCollide = false
+                secretWall.Transparency = 0.8
+                print("[PuzzleService] Secret occult study alcove swung open!")
+            end
+        end
+
+    -- Storm Shutters (#19)
+    elseif payload.InteractionType == "StormShutter" then
+        local isLatched = not (target:GetAttribute("IsLatched") == true)
+        target:SetAttribute("IsLatched", isLatched)
+        print(string.format("[PuzzleService] Storm shutter latched: %s", tostring(isLatched)))
+
+    -- Searchable Drawer (#36)
+    elseif payload.InteractionType == "Drawer" then
+        if target:GetAttribute("IsSearched") ~= true then
+            target:SetAttribute("IsSearched", true)
+            print(string.format("[PuzzleService] %s searched drawer", player.Name))
+        end
+
+    -- Bone Chime disarm / trap (#38)
+    elseif payload.InteractionType == "BoneChime" then
+        local isDisarmed = target:GetAttribute("IsDisarmed") == true
+        if not isDisarmed then
+            target:SetAttribute("IsDisarmed", true)
+            print(string.format("[PuzzleService] %s carefully cut bone chime tripwire", player.Name))
+        end
+
+    -- Heavy Portcullis Gate Lever (#18)
+    elseif payload.InteractionType == "HeavyGateLever" then
+        target:SetAttribute("IsActivated", true)
+        session.IsGateUnlocked = true
+        Net.FireAllClients("GameStateSync", session)
+        print("[PuzzleService] Heavy catacombs gate lever pulled!")
+
+    -- Perk Workbench (#46)
+    elseif payload.InteractionType == "PerkWorkbench" then
+        print(string.format("[PuzzleService] %s accessed survival perk workbench", player.Name))
+
+    -- VHS Tape Deck (#45)
+    elseif payload.InteractionType == "VHSTapeDeck" then
+        print(string.format("[PuzzleService] %s loaded recovered 1974 audio log tape", player.Name))
     end
 end
 
@@ -91,7 +246,8 @@ function PuzzleService.ValidatePadlockCode(player: Player, code: string): boolea
         print(string.format("[PuzzleService] Invalid padlock code '%s' entered by %s", code, player.Name))
         -- Failed lock rattle creates noise alert for Stalker
         if player.Character and player.Character:FindFirstChild("HumanoidRootPart") then
-            Net.FireServer("NoiseEmitted", player.Character.HumanoidRootPart.Position, 25, "PuzzleFailed")
+            local root = player.Character.HumanoidRootPart :: BasePart
+            StalkerAI.OnNoiseDetected(root.Position, 25, player, "PuzzleFailed")
         end
         return false
     end

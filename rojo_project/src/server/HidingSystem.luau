@@ -1,11 +1,14 @@
 --!strict
 --[[
     HidingSystem.luau
-    Server-authoritative Wardrobe & Locker Hiding System:
-    - Verifies proximity, handles occupancy state
-    - Caches player CFrame and locks them inside wardrobe interior
-    - Tracks Lone Survivor "IronLungs" challenge failure if triggered in Solo
-    - Checks line-of-sight awareness: If Stalker witnessed entry, alerts monster to rip wardrobe
+    Phase 2: Authoritative Wardrobe & Locker Hiding System
+    Architecture: Rojo Server Module (ServerScriptService.Server.HidingSystem)
+
+    Features:
+    - Authoritative occupancy management (prevents multiple players inside one spot)
+    - Anchors and aligns player inside wardrobe interior
+    - Tracks Lone Survivor "IronLungs" challenge failure if triggered in Solo mode
+    - Line-of-sight awareness: If Stalker has line of sight to player entering, alerts monster to rip wardrobe open!
 ]]
 
 local Players = game:GetService("Players")
@@ -60,6 +63,7 @@ function HidingSystem.EnterHiding(player: Player, spotInstance: Instance)
         print("[HidingSystem] Lone Survivor 'Iron Lungs' challenge FAILED for", player.Name)
     end
 
+    session.Stats.TotalHidingCount += 1
     spotInstance:SetAttribute("IsOccupied", true)
     spotInstance:SetAttribute("OccupantUserId", player.UserId)
 
@@ -72,7 +76,7 @@ function HidingSystem.EnterHiding(player: Player, spotInstance: Instance)
     rootPart.CFrame = CFrame.new(spotPos)
     rootPart.Anchored = true
 
-    -- Check if Stalker saw player enter
+    -- Check if Stalker had line of sight when player hid
     local stalker = Workspace:FindFirstChild("StalkerMonster")
     if stalker and stalker:FindFirstChild("HumanoidRootPart") then
         local stalkerRoot = stalker.HumanoidRootPart :: BasePart
@@ -80,7 +84,6 @@ function HidingSystem.EnterHiding(player: Player, spotInstance: Instance)
         local ray = Ray.new(stalkerPos, (spotPos - stalkerPos))
         local hitPart = Workspace:FindPartOnRayWithIgnoreList(ray, { stalker, character })
         if not hitPart or hitPart == spotInstance or hitPart:IsDescendantOf(spotInstance) then
-            -- Monster witnessed hiding!
             stalker:SetAttribute("KnownHidingSpot", spotInstance.Name)
             print("[HidingSystem] Stalker saw player hide in", spotInstance.Name)
         end

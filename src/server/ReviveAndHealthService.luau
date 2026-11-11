@@ -47,11 +47,24 @@ function ReviveAndHealthService.OnPlayerStruck(player: Player)
             stats.AdrenalineChargesRemaining = charges - 1
             print(string.format("[ReviveService] %s used ADRENALINE BREAK-FREE! (Remaining: %d)", player.Name, charges - 1))
             stats.Health = 50
+            stats.IsWounded = true
             -- Teleport slight distance away with sprint burst
             if character:FindFirstChild("HumanoidRootPart") then
                 local hrp = character.HumanoidRootPart :: BasePart
                 hrp.CFrame = hrp.CFrame * CFrame.new(0, 0, -15)
             end
+
+            -- Wounded Blood-Trail loop (#24)
+            task.spawn(function()
+                while stats.IsWounded and stats.Health > 0 do
+                    task.wait(4.0)
+                    if character:FindFirstChild("HumanoidRootPart") then
+                        local hrp = character.HumanoidRootPart :: BasePart
+                        local StalkerAI = require(script.Parent.StalkerAI)
+                        StalkerAI.OnNoiseDetected(hrp.Position, 16, player, "BloodDrip")
+                    end
+                end
+            end)
         else
             -- Full death in solo
             stats.Health = 0
@@ -108,6 +121,7 @@ function ReviveAndHealthService.HandleRevive(rescuer: Player, downedPlayer: Play
     local stats = session.Players[downedPlayer.UserId]
     if stats and stats.IsDowned then
         stats.IsDowned = false
+        stats.IsWounded = true
         stats.Health = 60
         session.DownedPlayerCount = math.max(0, session.DownedPlayerCount - 1)
         session.Stats.SuccessfulRevivesCount += 1
@@ -116,8 +130,30 @@ function ReviveAndHealthService.HandleRevive(rescuer: Player, downedPlayer: Play
         if humanoid then
             humanoid.WalkSpeed = GameConfig.PLAYER.BASE_WALK_SPEED
         end
-        print(string.format("[ReviveService] %s successfully REVIVED %s!", rescuer.Name, downedPlayer.Name))
+        print(string.format("[ReviveService] %s successfully REVIVED %s (Wounded state active)!", rescuer.Name, downedPlayer.Name))
         Net.FireAllClients("PlayerDownedStateChanged", downedPlayer, false)
+
+        -- Wounded Blood-Trail tracking loop (#24)
+        task.spawn(function()
+            while stats.IsWounded and stats.Health > 0 do
+                task.wait(4.0)
+                if downedChar:FindFirstChild("HumanoidRootPart") then
+                    local hrp = downedChar.HumanoidRootPart :: BasePart
+                    local StalkerAI = require(script.Parent.StalkerAI)
+                    StalkerAI.OnNoiseDetected(hrp.Position, 16, downedPlayer, "BloodDrip")
+                end
+            end
+        end)
+    end
+end
+
+function ReviveAndHealthService.ApplyBandage(player: Player)
+    local session = GameManager.GetSession()
+    local stats = session.Players[player.UserId]
+    if stats and stats.IsWounded then
+        stats.IsWounded = false
+        stats.Health = math.min(stats.MaxHealth, stats.Health + 35)
+        print(string.format("[ReviveService] %s applied bandages, halting blood-trail.", player.Name))
     end
 end
 

@@ -1,10 +1,36 @@
 import * as THREE from 'three';
 import { ProceduralTextures } from '../textures/ProceduralTextures';
+import { LevelExpansion } from './LevelExpansion';
+
+export type InteractiveType =
+  | 'Door'
+  | 'HidingSpot'
+  | 'Fusebox'
+  | 'Padlock'
+  | 'ItemPickup'
+  | 'LoreNote'
+  | 'RitualSeal'
+  | 'QueuePod'
+  | 'EscapeAltar'
+  | 'SoundDecoy'
+  | 'RotaryPhone'
+  | 'ShortcutLatch'
+  | 'VentGrate'
+  | 'SteamValve'
+  | 'DropChute'
+  | 'Dumbwaiter'
+  | 'OccultBook'
+  | 'StormShutter'
+  | 'Drawer'
+  | 'BoneChime'
+  | 'PerkWorkbench'
+  | 'VHSTapeDeck'
+  | 'HeavyGateLever';
 
 export interface InteractiveObject {
   id: string;
   name: string;
-  type: 'Door' | 'HidingSpot' | 'Fusebox' | 'Padlock' | 'ItemPickup' | 'LoreNote' | 'RitualSeal' | 'QueuePod' | 'EscapeAltar' | 'SoundDecoy' | 'RotaryPhone' | 'ShortcutLatch';
+  type: InteractiveType;
   position: THREE.Vector3;
   mesh: THREE.Object3D;
   promptText: string;
@@ -13,12 +39,21 @@ export interface InteractiveObject {
 
 export interface HazardZone {
   id: string;
-  type: 'glass' | 'chains';
+  type: 'glass' | 'chains' | 'water' | 'centipedes' | 'steam' | 'bonechime';
   minX: number;
   maxX: number;
   minZ: number;
   maxZ: number;
   center: THREE.Vector3;
+  extraData?: Record<string, unknown>;
+}
+
+export interface CrawlspaceZone {
+  id: string;
+  name: string;
+  box: THREE.Box3;
+  ceilingY: number;
+  ventOpeningPos: THREE.Vector3;
 }
 
 export interface LevelBuildResult {
@@ -29,6 +64,12 @@ export interface LevelBuildResult {
   wallColliders: THREE.Box3[];
   doorColliders: Map<string, THREE.Box3>;
   porchLantern: THREE.PointLight;
+  crawlspaceZones: CrawlspaceZone[];
+  subFloorDustEmitter?: THREE.Points;
+  mannequinMeshes?: THREE.Mesh[];
+  secretPassageGroup?: THREE.Group;
+  dumbwaiterBox?: THREE.Group;
+  stormShutters?: THREE.Mesh[];
 }
 
 export class LevelBuilder {
@@ -1018,6 +1059,16 @@ export class LevelBuilder {
     const rainSystem = new THREE.Points(rainGeo, rainMat);
     scene.add(rainSystem);
 
+    // ==================== 5. PHASES 6 & 7 LEVEL EXPANSIONS ====================
+    const expansion = LevelExpansion.buildAllExpansions(
+      scene,
+      interactives,
+      hazardZones,
+      wallColliders,
+      doorColliders,
+      lights
+    );
+
     return {
       interactiveObjects: interactives,
       lights,
@@ -1026,6 +1077,12 @@ export class LevelBuilder {
       wallColliders,
       doorColliders,
       porchLantern,
+      crawlspaceZones: expansion.crawlspaceZones,
+      subFloorDustEmitter: expansion.subFloorDustEmitter,
+      mannequinMeshes: expansion.mannequinMeshes,
+      secretPassageGroup: expansion.secretPassageGroup,
+      dumbwaiterBox: expansion.dumbwaiterBox,
+      stormShutters: expansion.stormShutters,
     };
   }
 }

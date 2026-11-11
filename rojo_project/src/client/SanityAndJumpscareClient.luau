@@ -1,15 +1,17 @@
 --!strict
 --[[
     SanityAndJumpscareClient.luau
-    Psychological horror FX & cinematic jump scare sequencer:
-    - Real-time heartbeat audio tempo scaling with sanity & stalker distance
-    - Dynamic screen vignette & chromatic aberration when sanity degrades
-    - Cinematic jump scare sequence: Camera forces snap to Stalker's glowing eyes with camera shake & screech
+    Phase 2: Sanity Degradation FX & Cinematic Jump Scare Sequencer
+    Architecture: Rojo Client Module (StarterPlayerScripts.Client.SanityAndJumpscareClient)
+
+    Features:
+    - Real-time biometric heartbeat audio tempo scaling with sanity & Stalker distance
+    - Dynamic screen vignette & chromatic aberration when sanity drops (<40%)
+    - Cinematic jump scare sequence: Camera forces snap to Stalker's glowing eyes with high-frequency shudder & screech
 ]]
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
-local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 
 local GameConfig = require(game:GetService("ReplicatedStorage"):WaitForChild("Shared"):WaitForChild("GameConfig") :: ModuleScript)
@@ -60,16 +62,18 @@ function SanityAndJumpscareClient.Update(dt: number)
         stalkerDist = (rootPart.Position - monsterRoot.Position).Magnitude
     end
 
+    local decayRates = GameConfig.SANITY_DECAY_RATES
+
     -- Sanity degradation near monster
-    if stalkerDist < 30 then
-        sanity = math.max(0, sanity - GameConfig.PLAYER.SANITY_PROXIMITY_DRAIN * dt)
+    if stalkerDist < decayRates.NearMonsterDistanceStuds then
+        sanity = math.max(0, sanity - decayRates.MonsterProximityDrainPerSec * dt)
     else
         sanity = math.min(GameConfig.PLAYER.SANITY_MAX, sanity + 3.0 * dt)
     end
 
     -- Heartbeat audio volume and pitch
     if heartbeatSound then
-        if stalkerDist < 35 or sanity < 40 then
+        if stalkerDist < 35 or sanity < decayRates.LowSanityDistortionThreshold then
             local panicFactor = math.clamp((35 - stalkerDist) / 35, 0, 1)
             heartbeatSound.Volume = math.clamp(0.2 + panicFactor * 0.8, 0, 1)
             heartbeatSound.PlaybackSpeed = 1.0 + panicFactor * 0.6
@@ -83,7 +87,7 @@ function SanityAndJumpscareClient.TriggerJumpscare(monsterModel: Model)
     if isJumpscareActive then return end
     isJumpscareActive = true
 
-    print("[SanityClient] JUMPSCARE TRIGGERED!")
+    print("[SanityClient] JUMPSCARE TRIGGERED! Camera locked to Stalker.")
 
     local head = monsterModel:FindFirstChild("Head") :: BasePart?
     if head then

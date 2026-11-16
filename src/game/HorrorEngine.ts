@@ -1,9 +1,328 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { SoundSynthesizer } from './audio/SoundSynthesizer';
 import { LevelBuilder, InteractiveObject, HazardZone, CrawlspaceZone } from './world/LevelBuilder';
 import { StalkerEntity } from './entities/StalkerEntity';
-import { GameStats, INITIAL_GAME_STATE, LevelAct } from './systems/GameState';
+import { GhostHallucinationManager } from './entities/GhostEntity';
+import { GameStats, HideStyle, INITIAL_GAME_STATE, LevelAct } from './systems/GameState';
+
+export type GrabMinigameType = 'mash' | 'skillcheck' | 'sequence';
+
+// Animated 16mm Celluloid Film Grain & Dynamic Horror Vignette Shader
+const FilmGrain16mmShader = {
+  uniforms: {
+    tDiffuse: { value: null },
+    uTime: { value: 0 },
+    uResolution: { value: new THREE.Vector2(1280, 720) },
+    uGrainIntensity: { value: 0.065 },
+    uVignette: { value: 0.36 },
+    uMonochrome: { value: 0.0 },
+    uJitter: { value: 0.0 },
+    uProximity: { value: 0.0 },
+    uPulse: { value: 0.0 },
+    uSanityGlitch: { value: 0.0 },
+    uSanityVignette: { value: 0.0 },
+    uHeartIntensity: { value: 0.0 },
+    uHeartPulse: { value: 0.0 },
+  },
+  vertexShader: `
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }
+  `,
+  fragmentShader: `
+    uniform sampler2D tDiffuse;
+    uniform float uTime;
+    uniform vec2 uResolution;
+    uniform float uGrainIntensity;
+    uniform float uVignette;
+    uniform float uMonochrome;
+    uniform float uJitter;
+    uniform float uProximity;
+    uniform float uPulse;
+    uniform float uSanityGlitch;
+    uniform float uSanityVignette;
+    uniform float uHeartIntensity;
+    uniform float uHeartPulse;
+    varying vec2 vUv;
+
+    float hash12(vec2 p) {
+      vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+      p3 += dot(p3, p3.yzx + 33.33);
+      return fract((p3.x + p3.y) * p3.z);
+    }
+
+    float hash11(float p) {
+      p = fract(p * 0.1031);
+      p *= p + 33.33;
+      p *= p + p;
+      return fract(p);
+    }
+
+    void main() {
+      // 24fps 16mm celluloid frame cadence
+      float frameStep = floor(uTime * 24.0) / 24.0;
+
+      vec2 uv = vUv;
+      // Subtle VHS horizontal tracking micro-jitter under stress
+      if (uJitter > 0.001) {
+        float lineNoise = hash12(vec2(floor(uv.y * 180.0), frameStep * 13.7));
+        float band = smoothstep(0.88, 1.0, sin(uv.y * 18.0 + uTime * 9.0) * 0.5 + 0.5);
+        uv.x += (lineNoise - 0.5) * 0.0045 * uJitter * (0.4 + band);
+      }
+
+      // Sanity Glitch: VHS horizontal tape-shear bars & scanline displacement
+      float sanityTearMask = 0.0;
+      if (uSanityGlitch > 0.01) {
+        float sliceY = floor(uv.y * 28.0);
+        float sliceRand = hash12(vec2(sliceY, frameStep * 31.3));
+        if (sliceRand > (0.86 - uSanityGlitch * 0.42)) {
+          float dir = hash11(sliceY + frameStep * 7.1) - 0.5;
+          uv.x += dir * 0.095 * uSanityGlitch;
+          sanityTearMask = 1.0;
+        }
+        float waveTear = sin(uv.y * 42.0 + uTime * 26.0);
+        uv.x += waveTear * 0.006 * uSanityGlitch;
+      }
+
+      vec4 texel = texture2D(tDiffuse, clamp(uv, 0.001, 0.999));
+      vec3 color = texel.rgb;
+
+      // Subtle chromatic bleed when panicked / grabbed
+      if (uJitter > 0.01) {
+        float shift = 0.0022 * uJitter;
+        float r = texture2D(tDiffuse, clamp(uv + vec2(shift, 0.0), 0.001, 0.999)).r;
+        float b = texture2D(tDiffuse, clamp(uv - vec2(shift, 0.0), 0.001, 0.999)).b;
+        color.r = mix(color.r, r, 0.65);
+        color.b = mix(color.b, b, 0.65);
+      }
+
+      // Sanity Glitch: Double-vision ghost echo, spectral cyan/magenta split & tape snow streaks
+      if (uSanityGlitch > 0.01) {
+        float ghostOffset = 0.014 * uSanityGlitch;
+        vec3 echoSample = texture2D(tDiffuse, clamp(uv + vec2(ghostOffset, -ghostOffset * 0.35), 0.001, 0.999)).rgb;
+        float rGlitch = texture2D(tDiffuse, clamp(uv - vec2(ghostOffset * 0.85, 0.0), 0.001, 0.999)).r;
+        color = mix(color, echoSample, 0.34 * uSanityGlitch);
+        color.r = mix(color.r, rGlitch, 0.6 * uSanityGlitch);
+        color.b = mix(color.b, echoSample.b * 1.15, 0.45 * uSanityGlitch);
+
+        if (sanityTearMask > 0.5) {
+          float staticBand = hash12(vec2(uv.x * 240.0, frameStep * 19.7));
+          color = mix(color, vec3(staticBand * 0.85), 0.28 * uSanityGlitch);
+        }
+      }
+
+      // Proximity Radar: pulsing red chromatic aberration along viewport edges before fully spotted
+      if (uProximity > 0.01) {
+        vec2 centered = uv - 0.5;
+        float radialDist = length(centered) * 1.4142;
+        float edgeMask = smoothstep(0.38, 0.95, radialDist);
+        float pulseWave = 0.42 + 0.58 * uPulse;
+        float caStrength = edgeMask * uProximity * pulseWave;
+
+        vec2 radialDir = radialDist > 0.0001 ? normalize(centered) : vec2(0.0);
+        float redShift = 0.014 * caStrength;
+        float rSample = texture2D(tDiffuse, clamp(uv + radialDir * redShift, 0.001, 0.999)).r;
+        float bSample = texture2D(tDiffuse, clamp(uv - radialDir * (redShift * 0.45), 0.001, 0.999)).b;
+
+        color.r = mix(color.r, max(color.r, rSample) + 0.24 * caStrength, edgeMask * 0.85);
+        color.g *= 1.0 - caStrength * 0.22;
+        color.b = mix(color.b, bSample * (1.0 - caStrength * 0.28), edgeMask * 0.75);
+      }
+
+      // Optional 1970s Monochrome VHS mutator
+      float luma = dot(color, vec3(0.299, 0.587, 0.114));
+      if (uMonochrome > 0.5) {
+        color = vec3(luma * 0.96, luma * 1.0, luma * 0.93);
+      }
+
+      // Two-octave organic 16mm silver-halide film grain
+      vec2 pixelCoord = uv * uResolution;
+      vec2 coarseCoord = floor(pixelCoord / 1.45);
+      float gCoarse = hash12(coarseCoord + vec2(frameStep * 137.3, frameStep * 293.1));
+      float gFine = hash12(pixelCoord + vec2(uTime * 71.7, uTime * 19.3));
+      float grainSample = (gCoarse * 0.68 + gFine * 0.32) - 0.5;
+
+      // Photographic emulsion response: slightly stronger in shadows/midtones, softer in highlights
+      float shadowWeight = 1.0 - smoothstep(0.45, 1.0, luma) * 0.55;
+      color += grainSample * uGrainIntensity * shadowWeight;
+
+      // Subtle 16mm projector gate-weave exposure flicker
+      float gateFlicker = (hash11(frameStep * 17.3) - 0.5) * 0.022;
+      color *= (1.0 + gateFlicker);
+
+      // Rare tiny 16mm celluloid emulsion dust speck
+      float dustCell = hash12(floor(pixelCoord / 3.0) + vec2(frameStep * 53.1, frameStep * 97.7));
+      if (dustCell > 0.99978) {
+        color *= 0.55;
+      }
+
+      // Dynamic Horror Vignette: edge darkness + hypothermic blue corner tint scaling with Sanity loss & Heart Rate
+      vec2 vigUv = uv - 0.5;
+      float cornerDist = length(vigUv) * 1.4142;
+      float vigDist = dot(vigUv, vigUv);
+      float cornerMask = smoothstep(0.28, 0.96, cornerDist);
+      float edgeMask = smoothstep(0.18, 0.74, vigDist);
+
+      float heartBeatBoost = uHeartIntensity * (0.35 + 0.42 * uHeartPulse);
+      float vigDarkness = clamp(
+        uVignette + uSanityVignette * (0.42 + heartBeatBoost * 0.65) + heartBeatBoost * 0.22,
+        0.0,
+        0.95
+      );
+      color *= (1.0 - edgeMask * vigDarkness);
+
+      // Cold bruised blue-ish tint creeping into the corners as Sanity falls & pulse rises
+      float blueStrength = clamp(
+        uSanityVignette * (0.58 + 0.42 * uHeartIntensity) * (0.82 + 0.18 * uHeartPulse),
+        0.0,
+        0.85
+      );
+      if (blueStrength > 0.005) {
+        vec3 cornerBlue = vec3(0.035, 0.115, 0.31);
+        color = mix(color, color * vec3(0.68, 0.82, 1.18) + cornerBlue * 0.36, cornerMask * blueStrength * 0.75);
+      }
+
+      gl_FragColor = vec4(clamp(color, 0.0, 1.0), texel.a);
+    }
+  `,
+};
+
+// 1970s Celluloid Film Degradation Post-Processing Pass (Scratches, Dust, Gate Hair, Flash Frames)
+const FilmDegradationShader = {
+  uniforms: {
+    tDiffuse: { value: null },
+    uTime: { value: 0 },
+    uResolution: { value: new THREE.Vector2(1280, 720) },
+    uScratchBurst: { value: 0.0 },
+    uScratchSeed: { value: 0.37 },
+    uDustBurst: { value: 0.0 },
+    uHairArtifact: { value: 0.0 },
+    uHairPos: { value: new THREE.Vector2(0.12, 0.84) },
+    uHairSeed: { value: 1.4 },
+    uFlashFrame: { value: 0.0 },
+    uDamageLevel: { value: 0.25 },
+  },
+  vertexShader: `
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }
+  `,
+  fragmentShader: `
+    uniform sampler2D tDiffuse;
+    uniform float uTime;
+    uniform vec2 uResolution;
+    uniform float uScratchBurst;
+    uniform float uScratchSeed;
+    uniform float uDustBurst;
+    uniform float uHairArtifact;
+    uniform vec2 uHairPos;
+    uniform float uHairSeed;
+    uniform float uFlashFrame;
+    uniform float uDamageLevel;
+    varying vec2 vUv;
+
+    float degHash12(vec2 p) {
+      vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+      p3 += dot(p3, p3.yzx + 33.33);
+      return fract((p3.x + p3.y) * p3.z);
+    }
+
+    float degHash11(float p) {
+      p = fract(p * 0.1031);
+      p *= p + 33.33;
+      p *= p + p;
+      return fract(p);
+    }
+
+    void main() {
+      vec2 uv = vUv;
+      vec4 texel = texture2D(tDiffuse, uv);
+      vec3 color = texel.rgb;
+
+      float aspect = max(1.0, uResolution.x / max(1.0, uResolution.y));
+      vec2 aspectUv = vec2(uv.x * aspect, uv.y);
+      float frameStep = floor(uTime * 24.0) / 24.0;
+
+      // 1. Vertical 16mm Emulsion Scratches (jittering thin streaks)
+      float scratchActive = max(uScratchBurst, uDamageLevel * 0.14);
+      if (scratchActive > 0.02) {
+        for (int s = 0; s < 3; s++) {
+          float idx = float(s);
+          float baseX = fract(uScratchSeed * (1.7 + idx * 2.31) + idx * 0.29);
+          float jitterX = (degHash11(frameStep * 19.3 + idx * 11.7) - 0.5) * 0.0032;
+          float sx = baseX + jitterX;
+          float pxDist = abs(uv.x - sx) * uResolution.x;
+          float lineMask = 1.0 - smoothstep(0.6, 1.85, pxDist);
+
+          // Intermittent vertical emulsion breaks
+          float segNoise = degHash12(vec2(floor(uv.y * 7.5 + frameStep * 3.0), idx + uScratchSeed * 13.0));
+          float vis = smoothstep(0.28, 0.55, segNoise);
+          float isDarkScratch = step(0.45, degHash11(uScratchSeed * 9.1 + idx));
+          float strength = lineMask * vis * scratchActive * (idx < 1.5 ? 0.55 : 0.34);
+
+          color = mix(color, isDarkScratch > 0.5 ? color * 0.28 : color + vec3(0.32, 0.30, 0.27), strength);
+        }
+      }
+
+      // 2. Organic Dust Specks & Emulsion Pinholes (24fps dirt flecks)
+      float dustDensity = 0.0012 + uDustBurst * 0.009 + uDamageLevel * 0.0022;
+      vec2 dustGrid = floor(aspectUv * 125.0);
+      vec2 dustLocal = fract(aspectUv * 125.0) - 0.5;
+      float dustCell = degHash12(dustGrid + vec2(frameStep * 41.7, frameStep * 73.9));
+      if (dustCell > (1.0 - dustDensity)) {
+        float speckRadius = 0.16 + degHash12(dustGrid * 2.3) * 0.28;
+        float speckMask = 1.0 - smoothstep(speckRadius * 0.45, speckRadius, length(dustLocal));
+        float speckPolarity = degHash11(dustCell * 97.3);
+        vec3 speckColor = speckPolarity > 0.36 ? color * 0.18 : vec3(0.86, 0.83, 0.76);
+        color = mix(color, speckColor, speckMask * (0.45 + uDustBurst * 0.4));
+      }
+
+      // 3. Curved Projector Gate Hair / Lint Fiber Artifact
+      if (uHairArtifact > 0.02) {
+        vec2 hp = vec2(uHairPos.x * aspect, uHairPos.y);
+        float trem = (degHash11(frameStep * 29.1) - 0.5) * 0.0022;
+        vec2 rel = aspectUv - (hp + vec2(trem, -trem * 0.6));
+        float rot = uHairSeed * 2.4;
+        float cs = cos(rot);
+        float sn = sin(rot);
+        vec2 rUv = vec2(rel.x * cs - rel.y * sn, rel.x * sn + rel.y * cs);
+
+        // Curved strand arc (~0.11 length) with fine 1.6px thickness
+        float arcSpan = 0.065;
+        float clampedX = clamp(rUv.x, -arcSpan, arcSpan);
+        float curveY = sin(clampedX * 28.0 + uHairSeed * 3.1) * 0.016 + (clampedX * clampedX) * 2.1;
+        float distToHair = length(rUv - vec2(clampedX, curveY));
+        float thickness = 2.0 / max(400.0, uResolution.y);
+        float hairMask = 1.0 - smoothstep(thickness * 0.5, thickness * 1.45, distToHair);
+
+        color *= (1.0 - hairMask * 0.78 * uHairArtifact);
+      }
+
+      // 4. Optical Flash Frames & Tape-Splice Overexposure
+      if (uFlashFrame > 0.01) {
+        float edgeFlare = smoothstep(0.25, 0.95, length(uv - 0.5) * 1.4142);
+        vec3 flareTint = vec3(0.98, 0.86, 0.64);
+        color = mix(color, flareTint, clamp(uFlashFrame * (0.38 + edgeFlare * 0.32), 0.0, 0.72));
+
+        // Subtle dark physical splice line sweeping near lower gate edge
+        float spliceY = 0.08 + fract(uScratchSeed) * 0.08;
+        float spliceLine = 1.0 - smoothstep(0.002, 0.008, abs(uv.y - spliceY));
+        color *= (1.0 - spliceLine * uFlashFrame * 0.55);
+      }
+
+      gl_FragColor = vec4(clamp(color, 0.0, 1.0), texel.a);
+    }
+  `,
+};
 
 // Reusable math scratchpads (Zero-GC discipline)
 const _forward = new THREE.Vector3();
@@ -11,17 +330,29 @@ const _side = new THREE.Vector3();
 const _moveDir = new THREE.Vector3();
 const _rayOrigin = new THREE.Vector3();
 const _rayDir = new THREE.Vector3();
+const _camUp = new THREE.Vector3();
+const _grabLookPos = new THREE.Vector3();
+const _pushDir = new THREE.Vector3();
+const _hideTargetPos = new THREE.Vector3();
+const _flashlightBaseColor = new THREE.Color(0xffecd1);
+const _flashlightBlueColor = new THREE.Color(0x48cae4);
+const _flashlightDyingColor = new THREE.Color(0xff8c2b);
+const _flashlightCurrentColor = new THREE.Color();
 
 export class HorrorEngine {
   private container: HTMLElement;
   private canvas: HTMLCanvasElement;
   private renderer!: THREE.WebGLRenderer;
+  private composer!: EffectComposer;
+  private filmGrainPass!: ShaderPass;
+  private filmDegradationPass!: ShaderPass;
   private scene!: THREE.Scene;
   private camera!: THREE.PerspectiveCamera;
   private pmremGenerator!: THREE.PMREMGenerator;
 
   public soundSynth: SoundSynthesizer;
   public stalker!: StalkerEntity;
+  private ghostManager!: GhostHallucinationManager;
   public stats: GameStats = { ...INITIAL_GAME_STATE };
   public currentAct: LevelAct = 'Lobby';
 
@@ -51,6 +382,19 @@ export class HorrorEngine {
   private crawlVerminTimer: number = 0;
   private crawlerMesh?: THREE.Mesh;
   private hallucinationTimer: number = 0;
+  private glitchNextTimer: number = 9.0;
+  private glitchBurstTimer: number = 0;
+  private glitchBurstPeak: number = 0;
+
+  // Periodic 1970s Film Degradation Defect Timers
+  private scratchNextTimer: number = 5.5;
+  private scratchActiveTimer: number = 0;
+  private dustNextTimer: number = 3.8;
+  private dustActiveTimer: number = 0;
+  private hairNextTimer: number = 8.5;
+  private hairActiveTimer: number = 0;
+  private flashNextTimer: number = 11.0;
+  private flashActiveTimer: number = 0;
 
   // Cinematic Main Menu Backdrop Camera
   public isMenuCameraActive: boolean = true;
@@ -70,6 +414,16 @@ export class HorrorEngine {
   private thunderTimer: number = 12;
   private isSoftwareGl: boolean = false;
   private animationFrameId: number = 0;
+  private softwareTimerId: number = 0;
+  private isDisposed: boolean = false;
+  private grabImmunityTimer: number = 0;
+  private hudSyncTimer: number = 0;
+  private radarPulsePhase: number = 0;
+  private heartBeatPhase: number = 0;
+  private dynamoWarnCooldown: number = 0;
+  private preHidePosition: THREE.Vector3 = new THREE.Vector3();
+  private hidingBaseYaw: number = 0;
+  private targetFov: number = 70;
   private lastTime: number = performance.now();
 
   // Callbacks for UI
@@ -77,6 +431,7 @@ export class HorrorEngine {
   public onPromptChange?: (prompt: string | null, targetObject: InteractiveObject | null) => void;
   public onReadNote?: (title: string, body: string) => void;
   public onOpenPadlockUI?: () => void;
+  public onGrabStarted?: (minigameType: GrabMinigameType) => void;
   public onJumpscare?: () => void;
 
   private currentTargetObject: InteractiveObject | null = null;
@@ -88,6 +443,7 @@ export class HorrorEngine {
     this.soundSynth = new SoundSynthesizer();
     this.initWebGL();
     this.setupScene();
+    this.initPostProcessing();
     this.setupEventListeners();
     this.startLoop();
   }
@@ -116,6 +472,31 @@ export class HorrorEngine {
     this.renderer.shadowMap.enabled = !this.isSoftwareGl;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.setSize(this.container.clientWidth, this.container.clientHeight);
+  }
+
+  private initPostProcessing() {
+    const width = this.container.clientWidth || window.innerWidth;
+    const height = this.container.clientHeight || window.innerHeight;
+    const pixelRatio = this.renderer.getPixelRatio();
+
+    this.composer = new EffectComposer(this.renderer);
+    this.composer.setPixelRatio(pixelRatio);
+    this.composer.setSize(width, height);
+
+    const renderPass = new RenderPass(this.scene, this.camera);
+    this.composer.addPass(renderPass);
+
+    // Tone mapping & SRGB conversion before final 16mm film grain overlay
+    const outputPass = new OutputPass();
+    this.composer.addPass(outputPass);
+
+    this.filmGrainPass = new ShaderPass(FilmGrain16mmShader);
+    this.filmGrainPass.uniforms.uResolution.value.set(width * pixelRatio, height * pixelRatio);
+    this.composer.addPass(this.filmGrainPass);
+
+    this.filmDegradationPass = new ShaderPass(FilmDegradationShader);
+    this.filmDegradationPass.uniforms.uResolution.value.set(width * pixelRatio, height * pixelRatio);
+    this.composer.addPass(this.filmDegradationPass);
   }
 
   private setupScene() {
@@ -192,6 +573,9 @@ export class HorrorEngine {
     this.stalker.group.rotation.y = 0;
     this.scene.add(this.stalker.group);
 
+    // Sanity Ghost Apparitions Manager
+    this.ghostManager = new GhostHallucinationManager(this.scene);
+
     // Secondary Threat: "The Crawler" in Act II Crypts (#25)
     const crawlerGeo = new THREE.CylinderGeometry(0.35, 0.45, 0.6, 6);
     const crawlerMat = new THREE.MeshStandardMaterial({ color: 0x1a1c22, roughness: 0.95 });
@@ -204,7 +588,7 @@ export class HorrorEngine {
   // --- Input & Controls Setup ---
   private setupEventListeners() {
     this.canvas.addEventListener('click', () => {
-      if (this.isMenuCameraActive) return;
+      if (this.isMenuCameraActive || this.stats.isGrabbed) return;
       if (!this.isPointerLocked && this.currentAct !== 'GameOver' && this.currentAct !== 'Victory') {
         this.canvas.requestPointerLock();
         this.soundSynth.activate();
@@ -221,17 +605,17 @@ export class HorrorEngine {
       const sensitivity = 0.0022;
       this.yaw -= e.movementX * sensitivity;
 
-      // In wardrobe hiding, clamp pitch & yaw peek
+      // In furniture hiding, clamp pitch & yaw peek relative to furniture exit direction
       if (this.stats.isHiding) {
         this.pitch = Math.max(-0.25, Math.min(0.25, this.pitch - e.movementY * sensitivity));
-        this.yaw = Math.max(-0.6, Math.min(0.6, this.yaw));
+        this.yaw = Math.max(this.hidingBaseYaw - 0.65, Math.min(this.hidingBaseYaw + 0.65, this.yaw));
       } else {
         this.pitch = Math.max(-Math.PI / 2.2, Math.min(Math.PI / 2.2, this.pitch - e.movementY * sensitivity));
       }
     });
 
     window.addEventListener('keydown', (e) => {
-      if (this.isMenuCameraActive) return;
+      if (this.isMenuCameraActive || this.stats.isGrabbed) return;
 
       this.keys[e.code] = true;
 
@@ -275,6 +659,11 @@ export class HorrorEngine {
         this.useStunFlare();
       }
 
+      // Key [H] - Drink Laudanum Sedative (+45% Sanity, clears hallucinations)
+      if (e.code === 'KeyH') {
+        this.useLaudanumVial();
+      }
+
       // Key [C] or [ControlLeft] - Toggle Crouch (#3 forced ceiling lock)
       if (e.code === 'KeyC' || e.code === 'ControlLeft') {
         if (this.isCrouching && this.stats.inCrawlspace && this.stats.ceilingHeight < 1.4) {
@@ -314,6 +703,17 @@ export class HorrorEngine {
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h);
+    if (this.composer) {
+      const pixelRatio = this.renderer.getPixelRatio();
+      this.composer.setPixelRatio(pixelRatio);
+      this.composer.setSize(w, h);
+      if (this.filmGrainPass) {
+        this.filmGrainPass.uniforms.uResolution.value.set(w * pixelRatio, h * pixelRatio);
+      }
+      if (this.filmDegradationPass) {
+        this.filmDegradationPass.uniforms.uResolution.value.set(w * pixelRatio, h * pixelRatio);
+      }
+    }
   };
 
   public setMenuCameraActive(active: boolean) {
@@ -327,11 +727,27 @@ export class HorrorEngine {
     this.yaw = 0;
     this.pitch = 0;
     this.soundSynth.activate();
+    this.soundSynth.updateHuntRadioBed(false, 0, 0);
+    this.soundSynth.updateWhisperProximity(false, 0, 0, 0, 0);
     this.notifyState();
   }
 
   public toggleFlashlight() {
-    if (this.stats.battery <= 0 && !this.stats.isFlashlightOn) return;
+    if (this.stats.soloMutators.zippoOnly) {
+      if (this.onPromptChange) {
+        this.onPromptChange('Zippo-Only Mutator Active — Flashlight Disabled ([L] Lighter)', null);
+      }
+      return;
+    }
+    if (this.stats.battery <= 0 && !this.stats.isFlashlightOn) {
+      this.soundSynth.playFlashlightClick(false);
+      this.stats.flashlightPowerState = 'Depleted';
+      if (this.onPromptChange) {
+        this.onPromptChange('Battery Depleted (0%) — Find D-Cell Batteries or Hold [R] Emergency Crank', null);
+      }
+      this.notifyState();
+      return;
+    }
 
     this.stats.isFlashlightOn = !this.stats.isFlashlightOn;
     this.flashlight.visible = this.stats.isFlashlightOn;
@@ -355,12 +771,30 @@ export class HorrorEngine {
       flareBurst.dispose();
     }, 1200);
 
-    // Stun Stalker if within 25 units
+    // Stun Stalker & banish hallucinations if within 25 units
     const distToStalker = this.camera.position.distanceTo(this.stalker.group.position);
     if (distToStalker < 25) {
       this.stalker.stun(this.stats.isSolo ? 7.5 : 6.0);
     }
+    if (this.ghostManager.scatterAllOnFlash() > 0) {
+      this.soundSynth.playGhostVanish(0);
+    }
 
+    this.notifyState();
+  }
+
+  public useLaudanumVial() {
+    if (this.stats.laudanumVials <= 0) return;
+    this.stats.laudanumVials--;
+    this.stats.sanity = Math.min(100, this.stats.sanity + 45);
+    this.glitchBurstTimer = 0;
+    this.glitchBurstPeak = 0;
+    this.stats.sanityGlitchIntensity = 0;
+    this.ghostManager.clearAll();
+    this.soundSynth.playFlashlightClick(true);
+    if (this.onPromptChange) {
+      this.onPromptChange(`Drank Laudanum Sedative (+45% Sanity · ${Math.round(this.stats.sanity)}%)`, null);
+    }
     this.notifyState();
   }
 
@@ -393,6 +827,9 @@ export class HorrorEngine {
       if (_rayDir.dot(toStalker) > 0.35) {
         this.stalker.stun(4.0);
       }
+    }
+    if (this.ghostManager.scatterAllOnFlash() > 0) {
+      this.soundSynth.playGhostVanish(0);
     }
     this.notifyState();
   }
@@ -494,10 +931,13 @@ export class HorrorEngine {
 
   private handleInteraction(isShiftDown: boolean = false) {
     if (this.stats.isHiding) {
-      // Exit wardrobe
+      // Exit hiding spot back to exact pre-hide floor position
       this.stats.isHiding = false;
       this.stats.hidingSpotId = null;
-      this.camera.position.z += 1.8;
+      this.stats.hidingStyle = null;
+      this.stats.hidingFurnitureName = null;
+      this.targetFov = 70;
+      this.camera.position.copy(this.preHidePosition);
       this.soundSynth.playFootstep(true);
       this.notifyState();
       return;
@@ -510,14 +950,32 @@ export class HorrorEngine {
       const mode = (obj.extraData?.mode as 'coop' | 'solo') || 'solo';
       this.startAct1(mode === 'solo');
     } else if (obj.type === 'HidingSpot') {
-      // Enter wardrobe
+      // Slide under 1970s desk/table OR squeeze into narrow armoire/wardrobe/sarcophagus/locker
+      const hideStyle: HideStyle = (obj.extraData?.hideStyle as HideStyle) || 'squeeze';
+      const facingYaw = typeof obj.extraData?.facingYaw === 'number' ? (obj.extraData.facingYaw as number) : 0;
+
+      this.preHidePosition.copy(this.camera.position);
       this.stats.isHiding = true;
       this.stats.hidingSpotId = obj.id;
-      this.stats.soloChallenges.ironLungsFailed = true; // Solo challenge fails if hiding
-      this.camera.position.set(obj.position.x, 1.6, obj.position.z + 0.3);
-      this.yaw = 0;
-      this.pitch = 0;
-      this.soundSynth.playFootstep(true);
+      this.stats.hidingStyle = hideStyle;
+      this.stats.hidingFurnitureName = obj.name;
+      this.stats.soloChallenges.ironLungsFailed = true;
+
+      this.hidingBaseYaw = facingYaw;
+      this.yaw = facingYaw;
+      this.pitch = hideStyle === 'slide-under' ? -0.04 : 0;
+
+      if (hideStyle === 'slide-under') {
+        this.isCrouching = true;
+        this.stats.isCrouched = true;
+        this.targetFov = 64;
+        _hideTargetPos.set(obj.position.x, obj.position.y + 0.58, obj.position.z);
+      } else {
+        this.targetFov = 58;
+        _hideTargetPos.set(obj.position.x, obj.position.y + 1.48, obj.position.z);
+      }
+
+      this.soundSynth.playDoorCreak();
       this.notifyState();
     } else if (obj.type === 'Door') {
       if (obj.id === 'door_cellar') {
@@ -748,10 +1206,15 @@ export class HorrorEngine {
         this.stats.rageTier = Math.min(3, this.stats.rageTier + 1);
         this.stalker.setRageTier(this.stats.rageTier);
       } else if (itemType === 'Battery') {
-        this.stats.battery = Math.min(this.stats.equippedPerk === 'Eveready' ? 140 : 100, this.stats.battery + 45);
+        const maxBat = this.stats.equippedPerk === 'Eveready' ? 140 : 100;
+        this.stats.battery = Math.min(maxBat, this.stats.battery + 50);
+        this.stats.batteriesCollected++;
         this.scene.remove(obj.mesh);
         this.interactiveObjects = this.interactiveObjects.filter((o) => o.id !== obj.id);
-        this.soundSynth.playFlashlightClick(false);
+        this.soundSynth.playFlashlightClick(true);
+        if (this.onPromptChange) {
+          this.onPromptChange(`Installed D-Cell Battery (+50% Power · ${Math.round(this.stats.battery)}%)`, null);
+        }
       } else if (itemType === 'Flare') {
         this.stats.flaresCount++;
         this.scene.remove(obj.mesh);
@@ -831,19 +1294,62 @@ export class HorrorEngine {
         }
       }
       this.notifyState();
+    } else if (obj.type === 'ActTransition') {
+      const targetAct = obj.extraData?.targetAct as LevelAct | undefined;
+      if (targetAct === 'Act3_AbyssalMine') {
+        this.startAct3();
+      }
+    } else if (obj.type === 'MineRelay') {
+      if (obj.extraData?.activated) return;
+      if (obj.extraData) obj.extraData.activated = true;
+      this.stats.mineRelaysActivated++;
+      obj.promptText = `${obj.name} — ENERGIZED`;
+
+      const relayLight = obj.extraData?.light as THREE.PointLight | undefined;
+      if (relayLight) relayLight.color.setHex(0x22c55e);
+
+      const relayBulb = obj.extraData?.bulb as THREE.Mesh | undefined;
+      if (relayBulb && relayBulb.material instanceof THREE.MeshStandardMaterial) {
+        relayBulb.material.color.setHex(0x22c55e);
+        relayBulb.material.emissive.setHex(0x15803d);
+      }
+
+      this.soundSynth.playBreakerClunk();
+      this.stalker.notifyNoise(obj.position, 28, this.camera.position);
+
+      if (this.stats.mineRelaysActivated >= this.stats.mineRelaysRequired) {
+        this.stats.isMineLiftUnlocked = true;
+        const gate = this.interactiveObjects.find((o) => o.id === 'gate_mine_blast');
+        if (gate) {
+          gate.mesh.position.y += 6.0;
+          this.doorColliders.delete('gate_mine_blast');
+          gate.promptText = 'Blast Gate Raised';
+        }
+        if (this.onPromptChange) {
+          this.onPromptChange('ALL MINE RELAYS ENERGIZED! Blast Gate Raised — Reach Extraction Lift!', null);
+        }
+      } else if (this.onPromptChange) {
+        this.onPromptChange(
+          `Power Relay Online (${this.stats.mineRelaysActivated}/${this.stats.mineRelaysRequired})`,
+          null
+        );
+      }
+      this.notifyState();
     } else if (obj.type === 'EscapeAltar') {
       this.currentAct = 'Victory';
+      this.soundSynth.updateHuntRadioBed(false, 0, 0);
+      this.soundSynth.updateWhisperProximity(false, 0, 0, 0, 0);
       if (document.pointerLockElement) document.exitPointerLock();
       const elapsedSec = (Date.now() - (this.stats.runStats.startTime || Date.now())) / 1000;
       this.stats.runStats.completionTime = Math.round(elapsedSec);
       let rank: 'S' | 'A' | 'B' | 'C' = 'C';
-      if (elapsedSec < 360 && this.stats.soloChallenges.ghostChasesTriggered === 0) {
+      if (elapsedSec < 480 && this.stats.soloChallenges.ghostChasesTriggered === 0) {
         rank = 'S';
         this.stats.lanternSkinUnlocked = true;
-      } else if (elapsedSec < 540) {
+      } else if (elapsedSec < 720) {
         rank = 'A';
         this.stats.lanternSkinUnlocked = true;
-      } else if (elapsedSec < 720) {
+      } else if (elapsedSec < 960) {
         rank = 'B';
       }
       this.stats.runStats.finalRank = rank;
@@ -875,6 +1381,8 @@ export class HorrorEngine {
     this.stats.isSolo = isSolo;
     this.stats.fusesRequired = isSolo ? 2 : 3;
     this.stats.sealsRequired = isSolo ? 2 : 4;
+    this.stats.mineRelaysRequired = isSolo ? 2 : 3;
+    this.stats.maxBattery = this.stats.equippedPerk === 'Eveready' ? 140 : 100;
     this.stats.runStats.startTime = Date.now();
     this.flashlight.color.setHex(this.stats.isBlueLantern ? 0x48cae4 : 0xffecd1);
     this.currentAct = 'Act1_Appalachian';
@@ -892,29 +1400,234 @@ export class HorrorEngine {
     this.yaw = Math.PI;
     this.pitch = 0;
     this.scene.fog = new THREE.FogExp2(0x0a0c14, 0.055);
-    this.stalker.group.position.set(0, -3.5, -60);
+    this.stalker.group.position.set(0, -5.0, -60);
     this.stalker.setWaypoints([
-      new THREE.Vector3(0, -3.5, -45),
-      new THREE.Vector3(-6, -3.5, -55),
-      new THREE.Vector3(6, -3.5, -55),
-      new THREE.Vector3(0, -3.5, -70),
+      new THREE.Vector3(0, -5.0, -45),
+      new THREE.Vector3(-6, -5.0, -55),
+      new THREE.Vector3(6, -5.0, -55),
+      new THREE.Vector3(0, -5.0, -70),
     ]);
+    this.ghostManager.clearAll();
+    this.soundSynth.playDoorCreak();
+    this.notifyState();
+  }
+
+  public startAct3() {
+    this.isMenuCameraActive = false;
+    this.currentAct = 'Act3_AbyssalMine';
+    this.camera.position.set(0, -10.3, -106);
+    this.yaw = 0;
+    this.pitch = 0;
+    this.isCrouching = false;
+    this.stats.isCrouched = false;
+    this.scene.fog = new THREE.FogExp2(0x050608, 0.068);
+    this.stalker.group.position.set(0, -12.0, -140);
+    this.stalker.advanceToStage2();
+    this.stats.rageTier = Math.min(3, this.stats.rageTier + 1);
+    this.stalker.setRageTier(this.stats.rageTier);
+    this.stalker.setWaypoints([
+      new THREE.Vector3(0, -12.0, -124),
+      new THREE.Vector3(-13, -12.0, -128),
+      new THREE.Vector3(-15.5, -12.0, -140),
+      new THREE.Vector3(0, -12.0, -135),
+      new THREE.Vector3(13, -12.0, -128),
+      new THREE.Vector3(15, -12.0, -142),
+      new THREE.Vector3(0, -12.0, -152),
+      new THREE.Vector3(-12, -12.0, -158),
+      new THREE.Vector3(12, -12.0, -158),
+    ]);
+    this.ghostManager.clearAll();
+    this.soundSynth.playThunder();
+    if (this.onPromptChange) {
+      this.onPromptChange('ACT III: BLACKWOOD COAL MINES — Throw Power Relays & Reach Extraction Lift', null);
+    }
     this.notifyState();
   }
 
   // --- Primary 60FPS Game Loop ---
+  private afterDraw(cb: () => void) {
+    if (this.isDisposed) return;
+    const gl = this.renderer.getContext() as WebGL2RenderingContext;
+    if (!gl || typeof gl.fenceSync !== 'function') {
+      this.softwareTimerId = window.setTimeout(cb, 80);
+      return;
+    }
+    const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+    gl.flush();
+    const poll = () => {
+      if (this.isDisposed) {
+        if (sync) gl.deleteSync(sync);
+        return;
+      }
+      const state = sync && gl.getSyncParameter(sync, gl.SYNC_STATUS);
+      if (state === gl.UNSIGNALED) {
+        this.softwareTimerId = window.setTimeout(poll, 5);
+      } else {
+        if (sync) gl.deleteSync(sync);
+        this.softwareTimerId = window.setTimeout(cb, 80);
+      }
+    };
+    this.softwareTimerId = window.setTimeout(poll, 5);
+  }
+
   private startLoop() {
     const tick = () => {
+      if (this.isDisposed) return;
       const now = performance.now();
       const dt = Math.min((now - this.lastTime) / 1000, 0.05);
       this.lastTime = now;
 
       this.update(dt);
-      this.renderer.render(this.scene, this.camera);
+      this.updatePostProcessing(dt);
 
-      this.animationFrameId = requestAnimationFrame(tick);
+      if (this.composer) {
+        this.composer.render(dt);
+      } else {
+        this.renderer.render(this.scene, this.camera);
+      }
+
+      if (this.isSoftwareGl) {
+        this.afterDraw(tick);
+      } else {
+        this.animationFrameId = requestAnimationFrame(tick);
+      }
     };
     this.animationFrameId = requestAnimationFrame(tick);
+  }
+
+  private updatePostProcessing(dt: number) {
+    if (!this.filmGrainPass) return;
+    const uniforms = this.filmGrainPass.uniforms;
+    uniforms.uTime.value += dt;
+    uniforms.uMonochrome.value = this.stats.soloMutators.monochromeVHS ? 1.0 : 0.0;
+
+    const dist = this.stalker ? this.camera.position.distanceTo(this.stalker.group.position) : 50;
+    const sanityFactor = Math.max(0, (60 - this.stats.sanity) / 60);
+    const activeGameplay = this.currentAct !== 'Lobby' && !this.isMenuCameraActive;
+    const proximityFactor = activeGameplay ? Math.max(0, Math.min(1, (28 - dist) / 25)) : 0;
+
+    let targetGrain = 0.062 + sanityFactor * 0.025 + proximityFactor * 0.028;
+    let targetVignette = 0.35 + sanityFactor * 0.14 + proximityFactor * 0.12;
+    let targetJitter = proximityFactor > 0.45 ? (proximityFactor - 0.45) * 0.45 : 0.0;
+
+    if (this.stats.isGrabbed) {
+      targetGrain = 0.135;
+      targetVignette = 0.62;
+      targetJitter = 0.95;
+    }
+
+    // Dynamic Horror Vignette: scales edge darkness & cold blue corner tint with Sanity loss + Heart Rate
+    const sanityLoss = activeGameplay ? THREE.MathUtils.clamp((100 - this.stats.sanity) / 100, 0, 1) : 0;
+    const heartIntensity = activeGameplay
+      ? THREE.MathUtils.clamp((this.stats.heartRateBpm - 64) / 116, 0, 1)
+      : 0;
+    const bpmFreq = (Math.max(60, this.stats.heartRateBpm) / 60) * Math.PI * 2;
+    this.heartBeatPhase += dt * bpmFreq;
+    const heartPulse = Math.pow(0.5 + 0.5 * Math.sin(this.heartBeatPhase), 2.0);
+
+    // Advance Proximity Radar pulse speed based on closeness
+    const pulseSpeed = 5.5 + proximityFactor * 11.5;
+    this.radarPulsePhase += dt * pulseSpeed;
+    const pulseWave = 0.5 + 0.5 * Math.sin(this.radarPulsePhase);
+
+    uniforms.uGrainIntensity.value = THREE.MathUtils.damp(uniforms.uGrainIntensity.value, targetGrain, 6, dt);
+    uniforms.uVignette.value = THREE.MathUtils.damp(uniforms.uVignette.value, targetVignette, 6, dt);
+    uniforms.uJitter.value = THREE.MathUtils.damp(uniforms.uJitter.value, targetJitter, 8, dt);
+    uniforms.uProximity.value = THREE.MathUtils.damp(
+      uniforms.uProximity.value,
+      this.stats.isGrabbed ? 1.0 : proximityFactor,
+      7,
+      dt
+    );
+    uniforms.uPulse.value = pulseWave;
+    uniforms.uSanityGlitch.value = THREE.MathUtils.damp(
+      uniforms.uSanityGlitch.value,
+      activeGameplay ? this.stats.sanityGlitchIntensity : 0.0,
+      14,
+      dt
+    );
+    uniforms.uSanityVignette.value = THREE.MathUtils.damp(
+      uniforms.uSanityVignette.value,
+      this.stats.isGrabbed ? Math.max(0.8, sanityLoss) : sanityLoss,
+      4.5,
+      dt
+    );
+    uniforms.uHeartIntensity.value = THREE.MathUtils.damp(
+      uniforms.uHeartIntensity.value,
+      this.stats.isGrabbed ? 1.0 : heartIntensity,
+      5,
+      dt
+    );
+    uniforms.uHeartPulse.value = heartPulse;
+
+    // 1970s Physical Film Degradation Pass (periodic scratches, dust bursts, gate hair, splice flash frames)
+    if (this.filmDegradationPass) {
+      const deg = this.filmDegradationPass.uniforms;
+      deg.uTime.value += dt;
+
+      const stressDrive = activeGameplay ? Math.min(1, sanityLoss * 0.65 + proximityFactor * 0.45) : 0.15;
+      deg.uDamageLevel.value = THREE.MathUtils.damp(deg.uDamageLevel.value, 0.22 + stressDrive * 0.55, 4, dt);
+
+      // Periodic Vertical Emulsion Scratches
+      if (this.scratchActiveTimer > 0) {
+        this.scratchActiveTimer = Math.max(0, this.scratchActiveTimer - dt);
+        deg.uScratchBurst.value = Math.min(1, this.scratchActiveTimer * 3.5);
+      } else {
+        deg.uScratchBurst.value = 0;
+        this.scratchNextTimer -= dt * (1.0 + stressDrive * 0.8);
+        if (this.scratchNextTimer <= 0) {
+          this.scratchActiveTimer = 0.65 + Math.random() * 1.15;
+          deg.uScratchSeed.value = Math.random();
+          this.scratchNextTimer = 4.2 + Math.random() * 5.8;
+        }
+      }
+
+      // Periodic Dust Clusters & Pinhole Pops
+      if (this.dustActiveTimer > 0) {
+        this.dustActiveTimer = Math.max(0, this.dustActiveTimer - dt);
+        deg.uDustBurst.value = Math.min(1, this.dustActiveTimer * 3.0);
+      } else {
+        deg.uDustBurst.value = 0;
+        this.dustNextTimer -= dt * (1.0 + stressDrive * 0.7);
+        if (this.dustNextTimer <= 0) {
+          this.dustActiveTimer = 0.5 + Math.random() * 0.9;
+          this.dustNextTimer = 2.8 + Math.random() * 4.5;
+        }
+      }
+
+      // Periodic Projector Gate Hair / Lint Fiber
+      if (this.hairActiveTimer > 0) {
+        this.hairActiveTimer = Math.max(0, this.hairActiveTimer - dt);
+        deg.uHairArtifact.value = Math.min(1, this.hairActiveTimer * 4.0);
+      } else {
+        deg.uHairArtifact.value = 0;
+        this.hairNextTimer -= dt;
+        if (this.hairNextTimer <= 0) {
+          this.hairActiveTimer = 0.85 + Math.random() * 1.35;
+          const leftSide = Math.random() > 0.5;
+          const topSide = Math.random() > 0.5;
+          deg.uHairPos.value.set(
+            leftSide ? 0.06 + Math.random() * 0.16 : 0.78 + Math.random() * 0.16,
+            topSide ? 0.76 + Math.random() * 0.18 : 0.06 + Math.random() * 0.18
+          );
+          deg.uHairSeed.value = Math.random() * 6.28;
+          this.hairNextTimer = 7.5 + Math.random() * 9.0;
+        }
+      }
+
+      // Periodic 1-2 Frame Flash Frame / Splice Overexposure
+      if (this.flashActiveTimer > 0) {
+        this.flashActiveTimer = Math.max(0, this.flashActiveTimer - dt);
+        deg.uFlashFrame.value = Math.min(1, this.flashActiveTimer * 18.0);
+      } else {
+        deg.uFlashFrame.value = 0;
+        this.flashNextTimer -= dt * (1.0 + stressDrive * 0.9);
+        if (this.flashNextTimer <= 0) {
+          this.flashActiveTimer = 0.055 + Math.random() * 0.045;
+          this.flashNextTimer = 8.5 + Math.random() * 11.5;
+        }
+      }
+    }
   }
 
   private triggerLightningFlash() {
@@ -935,6 +1648,35 @@ export class HorrorEngine {
 
   private update(dt: number) {
     if (this.currentAct === 'GameOver' || this.currentAct === 'Victory') return;
+
+    this.grabImmunityTimer = Math.max(0, this.grabImmunityTimer - dt);
+
+    // --- GRABBED STRUGGLE CAMERA SHAKE ---
+    if (this.stats.isGrabbed) {
+      this.stats.stalkerDistance = 1.2;
+      this.stats.stalkerProximity = 1.0;
+      this.stats.heartRateBpm = Math.round(THREE.MathUtils.damp(this.stats.heartRateBpm, 184, 6, dt));
+
+      _grabLookPos.copy(this.stalker.group.position);
+      _grabLookPos.y += 3.55;
+      this.camera.lookAt(_grabLookPos);
+      // Violent struggle tremor
+      this.camera.rotation.z += (Math.random() - 0.5) * 0.07;
+      this.camera.rotation.x += (Math.random() - 0.5) * 0.04;
+      this.camera.rotation.y += (Math.random() - 0.5) * 0.04;
+      if (this.stats.isFlashlightOn) {
+        this.flashlight.position.copy(this.camera.position);
+        this.camera.getWorldDirection(_rayDir);
+        this.flashlightTarget.position.copy(this.camera.position).addScaledVector(_rayDir, 10);
+      }
+
+      this.hudSyncTimer -= dt;
+      if (this.hudSyncTimer <= 0) {
+        this.hudSyncTimer = 0.08;
+        this.notifyState();
+      }
+      return;
+    }
 
     // --- CINEMATIC MAIN MENU CAMERA BACKDROP ---
     if (this.isMenuCameraActive) {
@@ -969,9 +1711,11 @@ export class HorrorEngine {
         this.triggerLightningFlash();
       }
 
-      // Stalker stands ominous in the foyer window/doorway facing porch
-      this.stalker.group.position.set(0, 0, 4.5);
-      this.stalker.group.rotation.y = 0;
+      // Stalker stands ominous in the foyer doorway, breathing & swaying menacingly
+      const lurkTime = performance.now() * 0.0021;
+      this.stalker.group.position.set(Math.sin(lurkTime * 0.5) * 0.25, Math.sin(lurkTime * 1.4) * 0.04, 4.6);
+      this.stalker.group.rotation.y = Math.sin(lurkTime * 0.8) * 0.14;
+      this.stalker.group.rotation.z = Math.sin(lurkTime * 1.3) * 0.03;
       return;
     }
 
@@ -1073,8 +1817,12 @@ export class HorrorEngine {
         // Camera Bobbing
         this.bobTimer += dt * (speed * 2.2);
         const baseCamY = this.stats.inCrawlspace
-          ? (this.camera.position.y < -0.2 ? -0.9 : 1.05)
-          : (this.currentAct === 'Act2_Gothic' ? -3.5 : (this.isCrouching ? 1.05 : 1.7));
+          ? (this.camera.position.y < -6.0 ? -11.15 : (this.camera.position.y < -0.2 ? -0.9 : 1.05))
+          : (this.currentAct === 'Act3_AbyssalMine'
+              ? (this.isCrouching ? -11.0 : -10.3)
+              : (this.currentAct === 'Act2_Gothic'
+                  ? (this.isCrouching ? -4.15 : -3.5)
+                  : (this.isCrouching ? 1.05 : 1.7)));
         this.camera.position.y = baseCamY + Math.sin(this.bobTimer) * 0.04;
 
         // Check Environmental Hazards
@@ -1122,10 +1870,25 @@ export class HorrorEngine {
       } else {
         this.stats.stamina = Math.min(100, this.stats.stamina + 18 * dt);
         const baseCamY = this.stats.inCrawlspace
-          ? (this.camera.position.y < -0.2 ? -0.9 : 1.05)
-          : (this.currentAct === 'Act2_Gothic' ? -3.5 : (this.isCrouching ? 1.05 : 1.7));
+          ? (this.camera.position.y < -6.0 ? -11.15 : (this.camera.position.y < -0.2 ? -0.9 : 1.05))
+          : (this.currentAct === 'Act3_AbyssalMine'
+              ? (this.isCrouching ? -11.0 : -10.3)
+              : (this.currentAct === 'Act2_Gothic'
+                  ? (this.isCrouching ? -4.15 : -3.5)
+                  : (this.isCrouching ? 1.05 : 1.7)));
         this.camera.position.y = THREE.MathUtils.damp(this.camera.position.y, baseCamY, 10, dt);
       }
+    } else {
+      // Smoothly glide camera inside tight 1970s furniture (slide-under or squeeze)
+      this.camera.position.x = THREE.MathUtils.damp(this.camera.position.x, _hideTargetPos.x, 12, dt);
+      this.camera.position.y = THREE.MathUtils.damp(this.camera.position.y, _hideTargetPos.y, 12, dt);
+      this.camera.position.z = THREE.MathUtils.damp(this.camera.position.z, _hideTargetPos.z, 12, dt);
+    }
+
+    // Smooth FOV contraction while hidden inside tight spaces
+    if (Math.abs(this.camera.fov - this.targetFov) > 0.05) {
+      this.camera.fov = THREE.MathUtils.damp(this.camera.fov, this.targetFov, 9, dt);
+      this.camera.updateProjectionMatrix();
     }
 
     // Sub-Floor Creak & Muffled Audio (#9) & Dust (#2)
@@ -1154,13 +1917,21 @@ export class HorrorEngine {
       this.stats.oxygen = Math.min(100, this.stats.oxygen + 24 * dt);
     }
 
-    // Hand-Crank Dynamo Flashlight Charger (#32)
-    if (this.keys['KeyR']) {
-      const maxBat = this.stats.equippedPerk === 'Eveready' ? 140 : 100;
-      this.stats.battery = Math.min(maxBat, this.stats.battery + 8 * dt);
-      this.soundSynth.playDynamoCrank();
-      const noiseRad = this.stats.equippedPerk === 'Eveready' ? 10 : 18;
-      this.stalker.notifyNoise(this.camera.position, noiseRad, this.camera.position);
+    // Hand-Crank Emergency Dynamo (Capped at 30% reserve — find D-Cell Batteries for full beam)
+    this.dynamoWarnCooldown = Math.max(0, this.dynamoWarnCooldown - dt);
+    if (this.keys['KeyR'] && !this.stats.soloMutators.zippoOnly) {
+      const emergencyCap = 30;
+      if (this.stats.battery < emergencyCap) {
+        this.stats.battery = Math.min(emergencyCap, this.stats.battery + 5.0 * dt);
+        this.soundSynth.playDynamoCrank();
+        const noiseRad = this.stats.equippedPerk === 'Eveready' ? 10 : 18;
+        this.stalker.notifyNoise(this.camera.position, noiseRad, this.camera.position);
+      } else if (this.dynamoWarnCooldown <= 0) {
+        this.dynamoWarnCooldown = 2.0;
+        if (this.onPromptChange) {
+          this.onPromptChange('Emergency Dynamo Capped (30%) — Find D-Cell Batteries for Full Power', null);
+        }
+      }
     }
 
     // Zippo Lighter Position (#37)
@@ -1231,26 +2002,80 @@ export class HorrorEngine {
     const euler = new THREE.Euler(this.pitch, this.yaw, 0, 'YXZ');
     this.camera.quaternion.setFromEuler(euler);
 
-    // 4. Update Flashlight Alignment & Battery Drain
+    // 4. Update Flashlight Alignment, Progressive Battery Dimming & Depletion
     this.flashlight.position.copy(this.camera.position);
     this.camera.getWorldDirection(_rayDir);
     this.flashlightTarget.position.copy(this.camera.position).addScaledVector(_rayDir, 10);
 
+    const drainRate = this.stats.equippedPerk === 'Eveready' ? 1.5 : 2.2;
     if (this.stats.isFlashlightOn) {
-      this.stats.battery = Math.max(0, this.stats.battery - 1.25 * dt);
-      this.stats.soloChallenges.blackoutUsedBattery += 1.25 * dt;
+      this.stats.battery = Math.max(0, this.stats.battery - drainRate * dt);
+      this.stats.soloChallenges.blackoutUsedBattery += drainRate * dt;
 
       if (this.stats.battery <= 0) {
         this.stats.isFlashlightOn = false;
         this.flashlight.visible = false;
-      } else if (this.stats.battery < 20) {
-        this.flashlight.intensity = Math.random() > 0.35 ? 2.8 : 0.4;
+        this.flashlight.intensity = 0;
+        this.soundSynth.playFlashlightClick(false);
+        if (this.onPromptChange) {
+          this.onPromptChange('TOTAL DARKNESS — Battery Depleted (Find D-Cell Batteries or Hold [R])', null);
+        }
+      } else {
+        const powerRatio = THREE.MathUtils.clamp(this.stats.battery / 100, 0, 1);
+        // Continuous progressive dimming as power drops
+        let targetIntensity = 0.22 + Math.pow(powerRatio, 1.35) * 2.88;
+        this.flashlight.distance = 10 + powerRatio * 29;
+        this.flashlight.angle = (Math.PI / 7.5) + powerRatio * (Math.PI / 5 - Math.PI / 7.5);
+
+        // Shift beam color from crisp tungsten/blue to dying amber filament below 35%
+        const baseColor = this.stats.isBlueLantern ? _flashlightBlueColor : _flashlightBaseColor;
+        if (powerRatio < 0.35) {
+          const amberBlend = 1 - powerRatio / 0.35;
+          _flashlightCurrentColor.copy(baseColor).lerp(_flashlightDyingColor, amberBlend * 0.72);
+          this.flashlight.color.copy(_flashlightCurrentColor);
+        } else {
+          this.flashlight.color.copy(baseColor);
+        }
+
+        // Sputtering below 22%, critical strobe below 10%
+        if (this.stats.battery < 10) {
+          const roll = Math.random();
+          if (roll < 0.42) targetIntensity *= 0.08;
+          else if (roll < 0.72) targetIntensity *= 0.48;
+        } else if (this.stats.battery < 22) {
+          if (Math.random() < 0.24) targetIntensity *= 0.32;
+        }
+
+        this.flashlight.intensity = targetIntensity;
       }
     }
 
-    // 5. Update Stalker Entity (with Flashlight Blinding Detection)
+    if (this.stats.battery <= 0) {
+      this.stats.flashlightPowerState = 'Depleted';
+    } else if (this.stats.battery < 22) {
+      this.stats.flashlightPowerState = 'Critical';
+    } else if (this.stats.battery < 55) {
+      this.stats.flashlightPowerState = 'Dimming';
+    } else {
+      this.stats.flashlightPowerState = 'Full';
+    }
+
+    // 5. Sync 3D Spatial Audio Listener & Update Stalker Entity
     if (this.currentAct !== 'Lobby') {
       this.camera.getWorldDirection(_rayDir);
+      _camUp.set(0, 1, 0).applyQuaternion(this.camera.quaternion);
+      this.soundSynth.updateSpatialListener(
+        this.camera.position.x,
+        this.camera.position.y,
+        this.camera.position.z,
+        _rayDir.x,
+        _rayDir.y,
+        _rayDir.z,
+        _camUp.x,
+        _camUp.y,
+        _camUp.z
+      );
+
       this.stalker.update(
         dt,
         this.camera.position,
@@ -1261,20 +2086,125 @@ export class HorrorEngine {
       );
     }
 
-    // 6. Update Biometrics (Sanity, Layered Audio & Dynamic Heartbeat)
+    // 6. Update Biometrics (Sanity, Stress, Visual Glitches, Ghost Hallucinations, Heart Rate BPM & Proximity Radar)
     const distToStalker = this.camera.position.distanceTo(this.stalker.group.position);
+    const sanityDrainMult =
+      (this.stats.soloMutators.fragileSanity ? 1.65 : 1.0) *
+      (this.stats.equippedPerk === 'IronNerves' ? 0.55 : 1.0);
+
     if (this.currentAct !== 'Lobby' && distToStalker < 25) {
-      this.stats.sanity = Math.max(0, this.stats.sanity - 12 * dt);
-    } else if (this.stats.isFlashlightOn) {
-      this.stats.sanity = Math.min(100, this.stats.sanity + 4 * dt);
+      this.stats.sanity = Math.max(0, this.stats.sanity - 10.5 * sanityDrainMult * dt);
+    } else if (this.stats.battery <= 0 || !this.stats.isFlashlightOn) {
+      const darkRate = this.stats.isZippoOn ? 0.9 : 2.3;
+      this.stats.sanity = Math.max(0, this.stats.sanity - darkRate * sanityDrainMult * dt);
+    } else if (this.stats.battery < 22) {
+      // Dying flickering flashlight fails to calm nerves
+      this.stats.sanity = Math.max(0, this.stats.sanity - 1.1 * sanityDrainMult * dt);
     } else {
-      this.stats.sanity = Math.max(0, this.stats.sanity - 2 * dt);
+      this.stats.sanity = Math.min(100, this.stats.sanity + 3.8 * dt);
+    }
+
+    const proximityRadar = this.currentAct !== 'Lobby'
+      ? Math.max(0, Math.min(1, (28 - distToStalker) / 25))
+      : 0;
+    this.stats.stalkerDistance = Math.round(distToStalker * 10) / 10;
+    this.stats.stalkerProximity = proximityRadar;
+
+    // Calculate dynamic Heart Rate BPM from Stalker proximity + player stress factors
+    let targetBpm = this.stats.isWounded ? 76 : 64;
+    if (this.currentAct !== 'Lobby') {
+      targetBpm += proximityRadar * 92;
+      if (this.stalker.state === 'Chase') targetBpm += 18;
+      else if (this.stalker.state === 'Stalk' || this.stalker.state === 'SearchLastKnown') targetBpm += 10;
+    }
+    if (this.stats.sanity < 65) {
+      targetBpm += ((65 - this.stats.sanity) / 65) * 44;
+    }
+    if (this.stats.isHoldingBreath && this.stats.oxygen < 60) {
+      targetBpm += ((60 - this.stats.oxygen) / 60) * 18;
+    }
+    if (this.isSprinting) {
+      targetBpm += 12;
+    }
+    targetBpm = Math.min(192, Math.max(62, targetBpm));
+    this.stats.heartRateBpm = Math.round(THREE.MathUtils.damp(this.stats.heartRateBpm, targetBpm, 3.8, dt));
+
+    // Normalized Stress Level (0..1) + Low Flashlight Battery Trigger Drive
+    const sanityStress = THREE.MathUtils.clamp((100 - this.stats.sanity) / 85, 0, 1);
+    const bpmStress = THREE.MathUtils.clamp((this.stats.heartRateBpm - 75) / 100, 0, 1);
+    const batteryRatio = THREE.MathUtils.clamp(this.stats.battery / 100, 0, 1);
+    const lowBatteryStress = batteryRatio < 0.35 ? (0.35 - batteryRatio) / 0.35 : 0;
+    const stressLevel = THREE.MathUtils.clamp(
+      sanityStress * 0.52 + bpmStress * 0.38 + proximityRadar * 0.25,
+      0,
+      1
+    );
+    this.stats.stressLevel = stressLevel;
+
+    // Periodic Visual Glitch Bursts (random baseline, much more frequent under high stress or low battery)
+    if (this.currentAct !== 'Lobby') {
+      const triggerDrive = THREE.MathUtils.clamp(stressLevel * 0.7 + lowBatteryStress * 0.65, 0, 1);
+      if (this.glitchBurstTimer > 0) {
+        this.glitchBurstTimer = Math.max(0, this.glitchBurstTimer - dt);
+        this.stats.sanityGlitchIntensity = this.glitchBurstPeak * Math.min(1, this.glitchBurstTimer * 3.0);
+      } else {
+        this.stats.sanityGlitchIntensity = 0;
+        this.glitchNextTimer -= dt * (0.75 + triggerDrive * 2.8);
+        if (this.glitchNextTimer <= 0) {
+          // Random glitch roll scales with stress and near-depleted battery
+          if (Math.random() <= 0.32 + triggerDrive * 0.68) {
+            this.glitchBurstTimer = 0.28 + triggerDrive * 0.48;
+            this.glitchBurstPeak = 0.38 + triggerDrive * 0.58;
+            this.stats.sanityGlitchIntensity = this.glitchBurstPeak;
+            this.soundSynth.playSanityGlitchSound(this.glitchBurstPeak);
+          }
+          this.glitchNextTimer = THREE.MathUtils.lerp(13.5, 2.8, triggerDrive) + Math.random() * 3.5;
+        }
+      }
+
+      // 3D Ghost Hallucination Entities that vanish when approached
+      this.camera.getWorldDirection(_rayDir);
+      const ghostResult = this.ghostManager.update(
+        dt,
+        this.currentAct,
+        this.camera.position,
+        _rayDir,
+        stressLevel,
+        batteryRatio,
+        this.stats.isFlashlightOn,
+        this.stats.isHiding,
+        this.wallColliders
+      );
+      this.stats.activeGhostCount = ghostResult.activeCount;
+
+      if (ghostResult.spawnedPan !== null) {
+        this.soundSynth.playGhostWhisper(ghostResult.spawnedPan);
+      }
+      if (ghostResult.vanishedOnApproachPan !== null) {
+        // Approaching a phantom makes it dissolve into static shock
+        this.soundSynth.playGhostVanish(ghostResult.vanishedOnApproachPan);
+        this.soundSynth.playSanityGlitchSound(0.85);
+        this.stats.sanity = Math.max(0, this.stats.sanity - 5);
+        this.glitchBurstTimer = Math.max(this.glitchBurstTimer, 0.55);
+        this.glitchBurstPeak = Math.max(this.glitchBurstPeak, 0.9);
+        this.stats.sanityGlitchIntensity = this.glitchBurstPeak;
+      }
+    } else {
+      this.stats.sanityGlitchIntensity = 0;
+      this.stats.activeGhostCount = 0;
     }
 
     this.soundSynth.updateSanityAudio(this.stats.sanity, distToStalker, dt);
 
     // 7. Raycasting for Contextual Prompt
     this.updateInteractionRaycast();
+
+    // 8. Throttled Live HUD Telemetry Sync (~12.5 Hz)
+    this.hudSyncTimer -= dt;
+    if (this.hudSyncTimer <= 0) {
+      this.hudSyncTimer = 0.08;
+      this.notifyState();
+    }
   }
 
   private updateInteractionRaycast() {
@@ -1309,16 +2239,110 @@ export class HorrorEngine {
   }
 
   private handlePlayerCaught() {
-    if (this.stats.isSolo && !this.stats.adrenalineUsed) {
-      this.stats.adrenalineUsed = true;
-      this.soundSynth.playJumpscareStinger();
-      this.camera.position.addScaledVector(new THREE.Vector3(0, 0, 1).applyAxisAngle(new THREE.Vector3(0, 1, 0), this.yaw), -12);
-      this.stalker.stun(3.5);
+    if (
+      this.stats.isGrabbed ||
+      this.grabImmunityTimer > 0 ||
+      this.currentAct === 'GameOver' ||
+      this.currentAct === 'Victory'
+    ) {
+      return;
+    }
+
+    // Enter interactive Grab Struggle Minigame
+    this.stats.isGrabbed = true;
+    this.keys = {};
+    this.isSprinting = false;
+    this.soundSynth.updateHuntRadioBed(false, 0, 0);
+    this.soundSynth.updateWhisperProximity(false, 0, 0, 0, 0);
+    this.soundSynth.playJumpscareStinger();
+    if (document.pointerLockElement) document.exitPointerLock();
+
+    const minigamePool: GrabMinigameType[] = ['mash', 'skillcheck', 'sequence'];
+    const selected = minigamePool[Math.floor(Math.random() * minigamePool.length)];
+
+    if (this.onGrabStarted) {
+      this.onGrabStarted(selected);
+    }
+    this.notifyState();
+  }
+
+  public playGrabStruggleFeedback(kind: 'hit' | 'miss' | 'progress') {
+    if (kind === 'hit') {
+      this.soundSynth.playPipeClang();
+    } else if (kind === 'miss') {
+      this.soundSynth.playLockedRattle();
+    } else {
+      this.soundSynth.playWoodCreak();
+    }
+  }
+
+  public resolveGrabEscape(escaped: boolean) {
+    this.stats.isGrabbed = false;
+
+    if (escaped) {
+      this.soundSynth.playStalkerStunRecoil();
+      this.stalker.stun(4.8);
+
+      // Push player safely back from the Stalker using wall collision resolution
+      _pushDir.subVectors(this.camera.position, this.stalker.group.position);
+      _pushDir.y = 0;
+      if (_pushDir.lengthSq() < 0.001) {
+        _pushDir.set(0, 0, 1);
+      } else {
+        _pushDir.normalize();
+      }
+      const currentPos = this.camera.position.clone();
+      const desiredPos = currentPos.clone().addScaledVector(_pushDir, 5.5);
+      this.resolveCollisions(desiredPos, currentPos, 0.45);
+      this.camera.position.x = desiredPos.x;
+      this.camera.position.z = desiredPos.z;
+      this.pitch = 0;
+
+      this.stats.isWounded = true;
+      this.stats.health = Math.max(12, this.stats.health - 28);
+      this.stats.sanity = Math.max(0, this.stats.sanity - 14);
+      this.stats.runStats.damageTaken += 28;
+      this.grabImmunityTimer = 2.4;
+
+      if (this.onPromptChange) {
+        this.onPromptChange('TORE FREE FROM THE STALKER! RUN!', null);
+      }
       this.notifyState();
       return;
     }
 
+    // Failed escape: Solo Adrenaline saves once, otherwise Game Over
+    if (this.stats.isSolo && !this.stats.adrenalineUsed) {
+      this.stats.adrenalineUsed = true;
+      this.soundSynth.playJumpscareStinger();
+      this.stalker.stun(3.8);
+
+      _pushDir.subVectors(this.camera.position, this.stalker.group.position);
+      _pushDir.y = 0;
+      if (_pushDir.lengthSq() < 0.001) _pushDir.set(0, 0, 1);
+      else _pushDir.normalize();
+      const currentPos = this.camera.position.clone();
+      const desiredPos = currentPos.clone().addScaledVector(_pushDir, 7.5);
+      this.resolveCollisions(desiredPos, currentPos, 0.45);
+      this.camera.position.x = desiredPos.x;
+      this.camera.position.z = desiredPos.z;
+
+      this.grabImmunityTimer = 2.4;
+      if (this.onPromptChange) {
+        this.onPromptChange('ADRENALINE SURGE! LAST CHANCE!', null);
+      }
+      this.notifyState();
+      return;
+    }
+
+    this.triggerGameOver();
+  }
+
+  private triggerGameOver() {
+    this.stats.isGrabbed = false;
     this.currentAct = 'GameOver';
+    this.soundSynth.updateHuntRadioBed(false, 0, 0);
+    this.soundSynth.updateWhisperProximity(false, 0, 0, 0, 0);
     if (document.pointerLockElement) document.exitPointerLock();
     this.soundSynth.playJumpscareStinger();
     const elapsedSec = (Date.now() - (this.stats.runStats.startTime || Date.now())) / 1000;
@@ -1338,24 +2362,54 @@ export class HorrorEngine {
     this.stats = { ...INITIAL_GAME_STATE };
     this.currentAct = 'Lobby';
     this.isMenuCameraActive = true;
+    this.grabImmunityTimer = 0;
     this.camera.position.set(0, 2.2, 21);
     this.yaw = 0;
     this.pitch = 0;
+    this.scene.fog = new THREE.FogExp2(0x06080b, 0.045);
+    this.flashlight.visible = false;
+    this.flashlight.intensity = 2.8;
+    this.flashlight.distance = 38;
+    this.flashlight.angle = Math.PI / 5;
+    this.flashlight.color.setHex(0xffecd1);
     this.stalker.group.position.set(0, 0, 4.5);
     this.stalker.group.rotation.y = 0;
     this.stalker.state = 'Patrol';
     this.stalker.stage = 1;
     this.stalker.stageTimer = 0;
+    this.stalker.setRageTier(0);
     this.isCrouching = false;
+    this.hidingBaseYaw = 0;
+    this.targetFov = 70;
+    if (this.camera.fov !== 70) {
+      this.camera.fov = 70;
+      this.camera.updateProjectionMatrix();
+    }
+    this.glitchBurstTimer = 0;
+    this.glitchBurstPeak = 0;
+    this.glitchNextTimer = 9.0;
+    this.ghostManager.clearAll();
     this.soundSynth.setSinkRunning(false);
     this.soundSynth.setTVStatic(false);
+    this.soundSynth.updateHuntRadioBed(false, 0, 0);
+    this.soundSynth.updateWhisperProximity(false, 0, 0, 0, 0);
+    this.scratchActiveTimer = 0;
+    this.dustActiveTimer = 0;
+    this.hairActiveTimer = 0;
+    this.flashActiveTimer = 0;
     this.notifyState();
   }
 
   public dispose() {
+    this.isDisposed = true;
     cancelAnimationFrame(this.animationFrameId);
+    if (this.softwareTimerId) clearTimeout(this.softwareTimerId);
     window.removeEventListener('resize', this.onResize);
+    this.ghostManager?.dispose();
     this.soundSynth.dispose();
+    if (this.filmGrainPass) this.filmGrainPass.dispose();
+    if (this.filmDegradationPass) this.filmDegradationPass.dispose();
+    if (this.composer) this.composer.dispose();
     this.renderer.dispose();
   }
 }

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { ProceduralTextures } from '../textures/ProceduralTextures';
 import { LevelExpansion } from './LevelExpansion';
+import { buildLevel3AbyssalMine, createBatteryPackMesh } from './Level3MineBuilder';
 
 export type InteractiveType =
   | 'Door'
@@ -12,6 +13,8 @@ export type InteractiveType =
   | 'RitualSeal'
   | 'QueuePod'
   | 'EscapeAltar'
+  | 'ActTransition'
+  | 'MineRelay'
   | 'SoundDecoy'
   | 'RotaryPhone'
   | 'ShortcutLatch'
@@ -466,17 +469,32 @@ export class LevelBuilder {
       extraData: { isRinging: true },
     });
 
+    // D-Cell Battery #1 on Foyer Telephone Table
+    const batteryFoyer = createBatteryPackMesh();
+    batteryFoyer.position.set(4.1, 1.62, 4.4);
+    scene.add(batteryFoyer);
+    interactives.push({
+      id: 'battery_l1_foyer',
+      name: 'Heavy-Duty D-Cell Battery',
+      type: 'ItemPickup',
+      position: new THREE.Vector3(4.1, 1.62, 4.4),
+      mesh: batteryFoyer,
+      promptText: 'Pick Up D-Cell Battery (+50%) [E]',
+      extraData: { itemType: 'Battery' },
+    });
+
     // Wardrobe #1 in Foyer
     const wardrobe1 = createWardrobeMesh(darkWoodMat);
     wardrobe1.position.set(-6, 0, 4);
     addStaticObstacle(wardrobe1);
     interactives.push({
       id: 'wardrobe_foyer',
-      name: 'Hiding Wardrobe',
+      name: '1970s Pine Wardrobe',
       type: 'HidingSpot',
       position: new THREE.Vector3(-6, 0, 4),
       mesh: wardrobe1,
-      promptText: 'Hide Inside Wardrobe [E]',
+      promptText: 'Squeeze Into 1970s Pine Wardrobe [E]',
+      extraData: { hideStyle: 'squeeze', facingYaw: Math.PI },
     });
 
     // ---------------- ROOM 2: GRAND HALLWAY (Z: 0 to -27, X: -5 to 5) ----------------
@@ -565,12 +583,35 @@ export class LevelBuilder {
       },
     });
 
+    // Narrow 1970s Louvered Walnut Armoire in Grand Hallway (Squeeze-in Hiding Spot)
+    const hallwayArmoire = create1970sArmoireMesh(darkWoodMat, metalMat);
+    hallwayArmoire.position.set(-3.9, 0, -18);
+    hallwayArmoire.rotation.y = Math.PI / 2;
+    addStaticObstacle(hallwayArmoire);
+    interactives.push({
+      id: 'armoire_hallway',
+      name: 'Narrow 1970s Walnut Armoire',
+      type: 'HidingSpot',
+      position: new THREE.Vector3(-3.9, 0, -18),
+      mesh: hallwayArmoire,
+      promptText: 'Squeeze Into Narrow 1970s Armoire [E]',
+      extraData: { hideStyle: 'squeeze', facingYaw: -Math.PI / 2 },
+    });
+
     // ---------------- ROOM 3: OVERGROWN DINING PARLOR (X: -18 to -5, Z: 0 to -27) ----------------
-    // Banquet Table in Center
-    const banquetTable = new THREE.Mesh(new THREE.BoxGeometry(4.4, 1.3, 11), darkWoodMat);
-    banquetTable.position.set(-11.5, 0.65, -13);
-    banquetTable.castShadow = true;
+    // 1970s Banquet Table with Under-Table Slide Clearance
+    const banquetTable = create1970sDeskOrTableMesh(4.4, 1.3, 11, darkWoodMat);
+    banquetTable.position.set(-11.5, 0, -13);
     addStaticObstacle(banquetTable);
+    interactives.push({
+      id: 'table_dining_hide',
+      name: '1970s Dining Table',
+      type: 'HidingSpot',
+      position: new THREE.Vector3(-11.5, 0, -13),
+      mesh: banquetTable,
+      promptText: 'Slide Under Dining Table [E]',
+      extraData: { hideStyle: 'slide-under', facingYaw: -Math.PI / 2 },
+    });
 
     // Dining Chairs
     for (const z of [-17, -14, -11, -8]) {
@@ -649,11 +690,12 @@ export class LevelBuilder {
     addStaticObstacle(wardrobe2);
     interactives.push({
       id: 'wardrobe_dining',
-      name: 'Hiding Wardrobe',
+      name: '1970s Oak Armoire',
       type: 'HidingSpot',
       position: new THREE.Vector3(-16, 0, -23),
       mesh: wardrobe2,
-      promptText: 'Hide Inside Wardrobe [E]',
+      promptText: 'Squeeze Into 1970s Armoire [E]',
+      extraData: { hideStyle: 'squeeze', facingYaw: Math.PI },
     });
 
     // ---------------- ROOM 4: BUTCHER'S KITCHEN & PANTRY (X: 5 to 18, Z: 0 to -14) ----------------
@@ -731,8 +773,8 @@ export class LevelBuilder {
     });
 
     // Battery Pickup in Pantry
-    const battery1Mesh = createBatteryMesh();
-    battery1Mesh.position.set(16.5, 1.7, -11);
+    const battery1Mesh = createBatteryPackMesh();
+    battery1Mesh.position.set(16.5, 1.6, -11);
     scene.add(battery1Mesh);
     interactives.push({
       id: 'battery_1',
@@ -740,16 +782,24 @@ export class LevelBuilder {
       type: 'ItemPickup',
       position: new THREE.Vector3(16.5, 1.7, -11),
       mesh: battery1Mesh,
-      promptText: 'Pick Up Flashlight Battery (+45%) [E]',
+      promptText: 'Pick Up D-Cell Battery (+50%) [E]',
       extraData: { itemType: 'Battery' },
     });
 
     // ---------------- ROOM 5: MASTER STUDY & OCCULT DEN (X: 5 to 18, Z: -14 to -27) ----------------
-    // Master Study Desk
-    const studyDesk = new THREE.Mesh(new THREE.BoxGeometry(4.0, 1.4, 2.2), darkWoodMat);
-    studyDesk.position.set(14, 0.7, -21);
-    studyDesk.castShadow = true;
+    // 1970s Master Study Oak Desk with Under-Desk Slide-In Knee-Well
+    const studyDesk = create1970sDeskOrTableMesh(4.0, 1.4, 2.2, darkWoodMat);
+    studyDesk.position.set(14, 0, -21);
     addStaticObstacle(studyDesk);
+    interactives.push({
+      id: 'desk_study_hide',
+      name: '1970s Executive Oak Desk',
+      type: 'HidingSpot',
+      position: new THREE.Vector3(14, 0, -21),
+      mesh: studyDesk,
+      promptText: 'Slide Under 1970s Oak Desk [E]',
+      extraData: { hideStyle: 'slide-under', facingYaw: Math.PI / 2 },
+    });
 
     // Interactive CRT TV Sound Decoy
     const tvGroup = new THREE.Group();
@@ -811,6 +861,20 @@ export class LevelBuilder {
       },
     });
 
+    // Spare D-Cell Battery on Study Desk
+    const batteryStudy = createBatteryPackMesh();
+    batteryStudy.position.set(12.6, 1.42, -21);
+    scene.add(batteryStudy);
+    interactives.push({
+      id: 'battery_l1_study',
+      name: 'Heavy-Duty D-Cell Battery',
+      type: 'ItemPickup',
+      position: new THREE.Vector3(12.6, 1.45, -21),
+      mesh: batteryStudy,
+      promptText: 'Pick Up D-Cell Battery (+50%) [E]',
+      extraData: { itemType: 'Battery' },
+    });
+
     // Fuse #3 for Co-op
     const fuse3Mesh = createFuseMesh();
     fuse3Mesh.position.set(17, 1.5, -25);
@@ -831,11 +895,12 @@ export class LevelBuilder {
     addStaticObstacle(wardrobe3);
     interactives.push({
       id: 'wardrobe_study',
-      name: 'Hiding Wardrobe',
+      name: 'Narrow Study Armoire',
       type: 'HidingSpot',
       position: new THREE.Vector3(16, 0, -17),
       mesh: wardrobe3,
-      promptText: 'Hide Inside Wardrobe [E]',
+      promptText: 'Squeeze Into Study Armoire [E]',
+      extraData: { hideStyle: 'squeeze', facingYaw: Math.PI },
     });
 
     // ---------------- ROOM 6: UTILITY BASEMENT & GENERATOR ROOM (Z: -27 to -36) ----------------
@@ -1000,7 +1065,15 @@ export class LevelBuilder {
       });
     }
 
-    // Gothic Portcullis Gate
+    // Gothic Portcullis Gate & Flanking Stone Wing Walls (Z = -78)
+    const gateWingW = new THREE.Mesh(new THREE.BoxGeometry(4, 6.2, 0.6), stoneMat);
+    gateWingW.position.set(-8, -2.1, -78);
+    addStaticObstacle(gateWingW);
+
+    const gateWingE = new THREE.Mesh(new THREE.BoxGeometry(4, 6.2, 0.6), stoneMat);
+    gateWingE.position.set(8, -2.1, -78);
+    addStaticObstacle(gateWingE);
+
     const gateMesh = new THREE.Mesh(
       new THREE.BoxGeometry(12, 5.8, 0.4),
       new THREE.MeshStandardMaterial({ color: 0x1f2421, metalness: 0.9, roughness: 0.4 })
@@ -1021,23 +1094,110 @@ export class LevelBuilder {
       extraData: { isLocked: true },
     });
 
-    // Escape Altar
+    // Crypt Hiding Sarcophagus #1 (West Ossuary)
+    const sarcophagusW = createWardrobeMesh(stoneMat);
+    sarcophagusW.position.set(-8.0, -5.0, -52);
+    sarcophagusW.rotation.y = Math.PI / 2;
+    addStaticObstacle(sarcophagusW);
+    interactives.push({
+      id: 'sarcophagus_crypt_w',
+      name: 'Hollow Stone Sarcophagus',
+      type: 'HidingSpot',
+      position: new THREE.Vector3(-8.0, -5.0, -52),
+      mesh: sarcophagusW,
+      promptText: 'Squeeze Into Stone Sarcophagus [E]',
+      extraData: { hideStyle: 'squeeze', facingYaw: -Math.PI / 2 },
+    });
+
+    // Crypt Hiding Sarcophagus #2 (East Bell Vault)
+    const sarcophagusE = createWardrobeMesh(stoneMat);
+    sarcophagusE.position.set(8.0, -5.0, -70);
+    sarcophagusE.rotation.y = -Math.PI / 2;
+    addStaticObstacle(sarcophagusE);
+    interactives.push({
+      id: 'sarcophagus_crypt_e',
+      name: 'Hollow Stone Sarcophagus',
+      type: 'HidingSpot',
+      position: new THREE.Vector3(8.0, -5.0, -70),
+      mesh: sarcophagusE,
+      promptText: 'Squeeze Into Stone Sarcophagus [E]',
+      extraData: { hideStyle: 'squeeze', facingYaw: Math.PI / 2 },
+    });
+
+    // Crypt Lore Note #3 & D-Cell Batteries
+    const cryptNote = createLoreNoteMesh();
+    cryptNote.position.set(3.5, -4.95, -55);
+    scene.add(cryptNote);
+    interactives.push({
+      id: 'note_crypt_survey',
+      name: 'Coal Surveyor Wax Note',
+      type: 'LoreNote',
+      position: new THREE.Vector3(3.5, -4.95, -55),
+      mesh: cryptNote,
+      promptText: 'Read Coal Surveyor Note [E]',
+      extraData: {
+        title: 'Appalachian Coal Survey (1969)',
+        body: 'Beyond the Iron Portcullis lies the shaft elevator to Blackwood Seam #3. Shatter the crimson Blood Seals embedded along the crypt walls to drop the counterweights, then descend into the coal mine below.',
+      },
+    });
+
+    const batCryptW = createBatteryPackMesh();
+    batCryptW.position.set(-7.6, -5.0, -49);
+    scene.add(batCryptW);
+    interactives.push({
+      id: 'battery_l2_ossuary',
+      name: 'Heavy-Duty D-Cell Battery',
+      type: 'ItemPickup',
+      position: new THREE.Vector3(-7.6, -4.9, -49),
+      mesh: batCryptW,
+      promptText: 'Pick Up D-Cell Battery (+50%) [E]',
+      extraData: { itemType: 'Battery' },
+    });
+
+    const batCryptE = createBatteryPackMesh();
+    batCryptE.position.set(7.6, -5.0, -64);
+    scene.add(batCryptE);
+    interactives.push({
+      id: 'battery_l2_bellvault',
+      name: 'Heavy-Duty D-Cell Battery',
+      type: 'ItemPickup',
+      position: new THREE.Vector3(7.6, -4.9, -64),
+      mesh: batCryptE,
+      promptText: 'Pick Up D-Cell Battery (+50%) [E]',
+      extraData: { itemType: 'Battery' },
+    });
+
+    const batCryptNave = createBatteryPackMesh();
+    batCryptNave.position.set(-6.0, -5.0, -84);
+    scene.add(batCryptNave);
+    interactives.push({
+      id: 'battery_l2_nave',
+      name: 'Heavy-Duty D-Cell Battery',
+      type: 'ItemPickup',
+      position: new THREE.Vector3(-6.0, -4.9, -84),
+      mesh: batCryptNave,
+      promptText: 'Pick Up D-Cell Battery (+50%) [E]',
+      extraData: { itemType: 'Battery' },
+    });
+
+    // Shaft Descent Gate (Transitions from Act II Crypt -> Act III Coal Mines)
     const altarMesh = new THREE.Mesh(new THREE.BoxGeometry(4, 1.4, 2.5), stoneMat);
     altarMesh.position.set(0, -4.3, -90);
     addStaticObstacle(altarMesh);
 
-    const altarLight = new THREE.PointLight(0x70d6ff, 2.5, 14);
+    const altarLight = new THREE.PointLight(0xffaa33, 2.5, 14);
     altarLight.position.set(0, -2.5, -90);
     scene.add(altarLight);
     lights.push(altarLight);
 
     interactives.push({
-      id: 'escape_altar',
-      name: 'Consecrated Altar of Escape',
-      type: 'EscapeAltar',
+      id: 'crypt_descent_gate',
+      name: 'Blackwood Mine Shaft Hatch',
+      type: 'ActTransition',
       position: new THREE.Vector3(0, -4.3, -90),
       mesh: altarMesh,
-      promptText: 'Escape Appalachian Crypt [E]',
+      promptText: 'Descend Iron Shaft into Act III: Blackwood Coal Mines [E]',
+      extraData: { targetAct: 'Act3_AbyssalMine' },
     });
 
     // ==================== 4. PROCEDURAL RAIN PARTICLES ====================
@@ -1066,6 +1226,17 @@ export class LevelBuilder {
       hazardZones,
       wallColliders,
       doorColliders,
+      lights
+    );
+
+    // ==================== 6. ACT III: BLACKWOOD ABYSSAL COAL MINES ====================
+    buildLevel3AbyssalMine(
+      scene,
+      interactives,
+      hazardZones,
+      wallColliders,
+      doorColliders,
+      expansion.crawlspaceZones,
       lights
     );
 
@@ -1101,6 +1272,64 @@ function createWardrobeMesh(mat: THREE.Material): THREE.Group {
   return group;
 }
 
+function create1970sArmoireMesh(woodMat: THREE.Material, hardwareMat: THREE.Material): THREE.Group {
+  const group = new THREE.Group();
+
+  // Narrow tall cabinet carcass
+  const cabinet = new THREE.Mesh(new THREE.BoxGeometry(1.55, 4.3, 1.3), woodMat);
+  cabinet.position.y = 2.15;
+  cabinet.castShadow = true;
+  group.add(cabinet);
+
+  // Carved 1970s crown molding
+  const crown = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.24, 1.45), woodMat);
+  crown.position.y = 4.38;
+  group.add(crown);
+
+  // Louvered peek slats & brass handles on front (+Z)
+  for (let i = 0; i < 4; i++) {
+    const slat = new THREE.Mesh(
+      new THREE.BoxGeometry(1.15, 0.07, 0.04),
+      new THREE.MeshBasicMaterial({ color: 0x070504 })
+    );
+    slat.position.set(0, 2.55 + i * 0.18, 0.66);
+    group.add(slat);
+  }
+  const handleL = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.28, 0.08), hardwareMat);
+  handleL.position.set(-0.14, 2.1, 0.68);
+  group.add(handleL);
+  const handleR = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.28, 0.08), hardwareMat);
+  handleR.position.set(0.14, 2.1, 0.68);
+  group.add(handleR);
+
+  return group;
+}
+
+function create1970sDeskOrTableMesh(width: number, height: number, depth: number, mat: THREE.Material): THREE.Group {
+  const group = new THREE.Group();
+
+  // Desktop / tabletop slab
+  const topSlab = new THREE.Mesh(new THREE.BoxGeometry(width, 0.18, depth), mat);
+  topSlab.position.y = height - 0.09;
+  topSlab.castShadow = true;
+  group.add(topSlab);
+
+  // End pedestals / corner legs leaving open under-desk crawl pocket
+  const legW = Math.min(0.45, width * 0.2);
+  const legD = Math.min(0.55, depth * 0.18);
+  const legH = height - 0.18;
+  for (const lx of [-width / 2 + legW / 2, width / 2 - legW / 2]) {
+    for (const lz of [-depth / 2 + legD / 2, depth / 2 - legD / 2]) {
+      const leg = new THREE.Mesh(new THREE.BoxGeometry(legW, legH, legD), mat);
+      leg.position.set(lx, legH / 2, lz);
+      leg.castShadow = true;
+      group.add(leg);
+    }
+  }
+
+  return group;
+}
+
 function createFuseMesh(): THREE.Mesh {
   const fuseMesh = new THREE.Mesh(
     new THREE.CylinderGeometry(0.12, 0.12, 0.5, 12),
@@ -1110,12 +1339,7 @@ function createFuseMesh(): THREE.Mesh {
   return fuseMesh;
 }
 
-function createBatteryMesh(): THREE.Mesh {
-  return new THREE.Mesh(
-    new THREE.CylinderGeometry(0.14, 0.14, 0.45, 12),
-    new THREE.MeshStandardMaterial({ color: 0xfb8500, metalness: 0.6, roughness: 0.4 })
-  );
-}
+// End mesh helpers
 
 function createLoreNoteMesh(): THREE.Mesh {
   const noteMesh = new THREE.Mesh(

@@ -1,1 +1,93 @@
 @import "tailwindcss";
+
+@keyframes heart-shake-subtle {
+  0%, 100% { transform: translate(0, 0) rotate(0deg); }
+  25% { transform: translate(-1px, 0.5px) rotate(-0.3deg); }
+  50% { transform: translate(1px, -0.5px) rotate(0.3deg); }
+  75% { transform: translate(-0.5px, -0.5px) rotate(-0.15deg); }
+}
+
+@keyframes heart-shake-intense {
+  0%, 100% { transform: translate(0, 0) rotate(0deg); }
+  20% { transform: translate(-2.5px, 1.5px) rotate(-0.9deg); }
+  40% { transform: translate(2.5px, -1.5px) rotate(0.9deg); }
+  60% { transform: translate(-2px, -1px) rotate(-0.6deg); }
+  80% { transform: translate(2px, 1.5px) rotate(0.6deg); }
+}
+
+@keyframes heart-beat-scale {
+  0%, 100% { transform: scale(1); }
+  14% { transform: scale(1.28); }
+  28% { transform: scale(1.02); }
+  42% { transform: scale(1.18); }
+  70% { transform: scale(1); }
+}
+
+@keyframes radar-edge-pulse {
+  0%, 100% {
+    opacity: var(--radar-min-opacity, 0.15);
+    transform: scale(1);
+  }
+  50% {
+    opacity: var(--radar-max-opacity, 0.75);
+    transform: scale(0.992);
+  }
+}
+
+.animate-heart-shake-subtle {
+  animation: heart-shake-subtle 0.24s infinite linear;
+}
+
+.animate-heart-shake-intense {
+  animation: heart-shake-intense 0.12s infinite linear;
+}
+
+.animate-heart-beat {
+  animation: heart-beat-scale var(--beat-duration, 0.9s) infinite ease-out;
+}
+
+.animate-radar-pulse {
+  animation: radar-edge-pulse var(--radar-duration, 1.4s) infinite ease-in-out;
+}
+
+@keyframes monster-lurk {
+  0%, 100% { transform: scale(1.03) translate3d(0, 0, 0); }
+  50% { transform: scale(1.07) translate3d(-0.4%, 0.5%, 0); }
+}
+
+@keyframes monster-shadow-breathe {
+  0%, 100% { opacity: 0.72; }
+  50% { opacity: 0.94; }
+}
+
+.font-gothic {
+  font-family: 'Cinzel', Georgia, serif;
+}
+
+.font-prose {
+  font-family: 'Source Serif 4', Georgia, serif;
+}
+
+.font-tabular {
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.animate-monster-lurk {
+  animation: monster-lurk 14s infinite ease-in-out;
+}
+
+.animate-monster-breathe {
+  animation: monster-shadow-breathe 5.5s infinite ease-in-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-monster-lurk,
+  .animate-monster-breathe,
+  .animate-heart-shake-subtle,
+  .animate-heart-shake-intense,
+  .animate-heart-beat,
+  .animate-radar-pulse {
+    animation: none !important;
+  }
+}

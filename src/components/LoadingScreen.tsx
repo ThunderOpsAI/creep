@@ -1,40 +1,40 @@
 import React, { useState, useEffect } from 'react';
-import { Volume2, Play, Film, AlertTriangle } from 'lucide-react';
+import { Volume2, Skull, AlertTriangle } from 'lucide-react';
 
 interface LoadingScreenProps {
   onComplete: () => void;
 }
 
 const SURVIVAL_TIPS = [
-  'The Stalker has acute hearing: sprinting footsteps and broken glass alert it from across the estate.',
-  'Turn off your flashlight before entering a wardrobe, or the Stalker will spot the beam through the door slats.',
-  'Crouch [C / Ctrl] to move silently over shattered china and underneath hanging meat chains.',
-  'Activate running sinks or CRT televisions to generate sound decoys and lure the Stalker away from puzzle objectives.',
-  'Aim your flashlight directly into the Stalker’s eyes to trigger an emergency stun recoil.',
-  'In Solo Mode, the Lone Survivor Adrenaline perk will automatically save you from one lethal strike.',
+  'The Stalker has acute hearing: sprinting footsteps and shattered glass draw it across the estate.',
+  'Extinguish your flashlight before slipping into an armoire or under a desk, or it will spot the beam.',
+  'Crouch [C / Ctrl] to slip silently beneath hanging meat chains and into between-the-wall crawlspaces.',
+  'Turn on sinks or static televisions to lure the Stalker away while you search for fuses.',
+  'Shine your beam or trigger a camera flash [Q] straight into the Stalker’s eyes to stagger it.',
+  'Holding your breath [Space] inside tight furniture silences your panic—watch your oxygen reserve.',
 ];
 
-const SECTOR_LOGS = [
-  'INITIALIZING ANALOG TAPE PLAYBACK [VCR-1974]...',
-  'READING TOPOGRAPHICAL MAP: HARLAN COUNTY, KY...',
-  'CONSTRUCTING BLACKWOOD ESTATE ARCHITECTURE...',
-  'CALIBRATING 3D SPATIALIZED AUDIO MATRIX...',
-  'UNSEALING SUBTERRANEAN OCCULT CRYPTS...',
-  'STALKER PATROL PATHS ESTABLISHED...',
-  'READY FOR OPERATOR DEPLOYMENT.',
+const DESCENT_WHISPERS = [
+  'Listening behind the rotting floorboards...',
+  'The house remembers every footstep...',
+  'Something gaunt stirs inside the foyer...',
+  'Subterranean crypts unsealed below the cellar...',
+  'Blackwood coal shafts echoing in the dark...',
+  'It hears the click of your lantern...',
+  'Do not let it reach inside the crawlspace.',
 ];
 
 export const LoadingScreen: React.FC<LoadingScreenProps> = ({ onComplete }) => {
   const [progress, setProgress] = useState<number>(0);
-  const [logIndex, setLogIndex] = useState<number>(0);
+  const [whisperIndex, setWhisperIndex] = useState<number>(0);
   const [tipIndex, setTipIndex] = useState<number>(0);
   const [isReady, setIsReady] = useState<boolean>(false);
+  const [bgError, setBgError] = useState<boolean>(false);
 
-  // Loading progress simulation
   useEffect(() => {
     const timer = setInterval(() => {
       setProgress((prev) => {
-        const next = prev + Math.floor(Math.random() * 8) + 6;
+        const next = prev + Math.floor(Math.random() * 9) + 7;
         if (next >= 100) {
           clearInterval(timer);
           setIsReady(true);
@@ -42,21 +42,19 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({ onComplete }) => {
         }
         return next;
       });
-    }, 180);
+    }, 160);
 
     return () => clearInterval(timer);
   }, []);
 
-  // Update sector logs based on progress
   useEffect(() => {
     const idx = Math.min(
-      SECTOR_LOGS.length - 1,
-      Math.floor((progress / 100) * SECTOR_LOGS.length)
+      DESCENT_WHISPERS.length - 1,
+      Math.floor((progress / 100) * DESCENT_WHISPERS.length)
     );
-    setLogIndex(idx);
+    setWhisperIndex(idx);
   }, [progress]);
 
-  // Rotate survival tips periodically
   useEffect(() => {
     const tipTimer = setInterval(() => {
       setTipIndex((prev) => (prev + 1) % SURVIVAL_TIPS.length);
@@ -66,95 +64,93 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({ onComplete }) => {
   }, []);
 
   return (
-    <div className="absolute inset-0 z-50 flex flex-col justify-between p-6 md:p-12 bg-black font-mono select-none overflow-hidden text-stone-300">
-      {/* 1970s CRT Screen Curvature & Scanline Filters */}
-      <div className="absolute inset-0 pointer-events-none bg-[radial-gradient(ellipse_at_center,transparent_40%,rgba(0,0,0,0.95)_100%)]" />
-      <div
-        className="absolute inset-0 pointer-events-none opacity-[0.12] bg-[linear-gradient(rgba(255,255,255,0)_50%,rgba(0,0,0,0.8)_50%)] bg-[length:100%_4px]"
-      />
+    <div className="absolute inset-0 z-50 flex flex-col justify-between p-6 md:p-12 bg-[#050406] select-none overflow-hidden text-stone-200">
+      {/* Monster Lair Full-Bleed Backdrop */}
+      {!bgError ? (
+        <img
+          src="/src/assets/images/hollow_stalker_lair_1794853143025.jpg"
+          alt="Gaunt Appalachian monster lurking inside a ruined timber doorway in the mist"
+          referrerPolicy="no-referrer"
+          onError={() => setBgError(true)}
+          className="absolute inset-0 w-full h-full object-cover object-center opacity-55 animate-monster-lurk pointer-events-none"
+        />
+      ) : (
+        <div className="absolute inset-0 bg-[radial-gradient(circle_at_55%_40%,rgba(90,14,18,0.42),rgba(5,4,6,0.98)_75%)] pointer-events-none" />
+      )}
 
-      {/* Top VHS Header HUD */}
-      <div className="relative z-10 flex items-center justify-between text-xs tracking-widest text-emerald-500/90">
+      {/* Measured Contrast Scrims */}
+      <div className="absolute inset-0 pointer-events-none bg-gradient-to-t from-black via-black/65 to-black/75" />
+      <div className="absolute inset-0 pointer-events-none bg-[radial-gradient(ellipse_at_center,transparent_32%,rgba(0,0,0,0.92)_100%)]" />
+
+      {/* Top Spatial Header */}
+      <header className="relative z-10 flex items-center justify-between gap-6 text-xs text-stone-400 font-prose">
         <div className="flex items-center gap-3">
-          <span className="flex items-center gap-1.5 font-bold text-red-500 animate-pulse">
-            <span className="w-2.5 h-2.5 rounded-full bg-red-600 inline-block" />
-            REC [●]
-          </span>
-          <span className="text-stone-500">|</span>
-          <span>SP 0:00:24</span>
-          <span className="text-stone-500">|</span>
-          <span className="text-stone-400">OCT 14, 1974 - 11:42 PM</span>
+          <span className="font-gothic text-stone-100 tracking-[0.2em] font-bold">Blackwood Hollow</span>
+          <span aria-hidden="true">·</span>
+          <span>Harlan County Backwoods</span>
         </div>
+        <span className="hidden sm:inline text-red-400/90 font-medium">Keep your light low</span>
+      </header>
 
-        <div className="hidden sm:flex items-center gap-2 text-stone-400">
-          <Film className="w-4 h-4 text-emerald-400" />
-          <span>HARLAN COUNTY SHERIFF ARCHIVE - EVIDENCE TAPE #074</span>
-        </div>
-      </div>
+      {/* Center Monster Dread Hero */}
+      <main className="relative z-10 max-w-2xl mx-auto my-auto text-center w-full px-4">
+        <p className="text-xs sm:text-sm font-prose tracking-[0.24em] uppercase text-red-400/90 mb-3">
+          Something lives inside the walls
+        </p>
 
-      {/* Center Case File Information */}
-      <div className="relative z-10 max-w-2xl mx-auto my-auto text-center w-full px-4">
-        <div className="inline-block px-3 py-1 bg-stone-900 border border-stone-800 text-[11px] text-amber-500 tracking-widest uppercase mb-4 rounded">
-          DECLASSIFIED INVESTIGATION DOSSIER
-        </div>
-
-        <h2 className="text-3xl sm:text-4xl md:text-5xl font-serif font-black tracking-widest text-stone-100 uppercase mb-4 drop-shadow-[0_2px_10px_rgba(0,0,0,0.8)]">
+        <h1 className="font-gothic text-4xl sm:text-5xl md:text-6xl font-black tracking-[0.18em] text-stone-100 mb-3 drop-shadow-[0_8px_28px_rgba(0,0,0,0.95)]">
           CRAWLSPACE
-        </h2>
+        </h1>
 
-        {/* Dynamic Sector Boot Log */}
-        <div className="text-xs sm:text-sm text-emerald-400/90 font-mono tracking-wider h-6 mb-6">
-          &gt; {SECTOR_LOGS[logIndex]}
-        </div>
+        <p className="text-sm sm:text-base text-stone-300/90 font-prose italic h-6 mb-6">
+          {DESCENT_WHISPERS[whisperIndex]}
+        </p>
 
-        {/* Analog Progress Bar */}
-        <div className="w-full bg-stone-950 border border-stone-800 p-1 rounded mb-6">
+        {/* Blood-Iron Progress Track */}
+        <div className="w-full bg-black/80 border border-red-950/80 p-1 rounded mb-6">
           <div
-            className="h-3 bg-gradient-to-r from-red-900 via-amber-700 to-emerald-600 transition-all duration-200"
+            className="h-2.5 bg-gradient-to-r from-red-950 via-red-700 to-amber-700 transition-all duration-200 rounded-xs"
             style={{ width: `${progress}%` }}
           />
         </div>
 
-        {/* Rotating Survival Advisory Box */}
-        <div className="bg-stone-900/60 border border-stone-800/80 rounded p-4 text-left shadow-lg">
-          <div className="flex items-center gap-2 text-xs font-bold text-amber-400 uppercase tracking-wider mb-1.5">
-            <AlertTriangle className="w-4 h-4 text-amber-500" />
-            <span>Field Survival Protocol</span>
+        {/* Survival Warning */}
+        <div className="bg-black/80 border border-stone-800/90 rounded-lg p-5 text-left shadow-2xl">
+          <div className="flex items-center gap-2 text-xs font-semibold text-red-300/95 tracking-wide mb-1.5 font-prose">
+            <AlertTriangle className="w-4 h-4 text-red-500 shrink-0" />
+            <span>Survivor Warning</span>
           </div>
-          <p className="text-xs sm:text-sm text-stone-300 font-serif leading-relaxed italic">
-            "{SURVIVAL_TIPS[tipIndex]}"
+          <p className="text-sm text-stone-300 font-prose leading-relaxed italic">
+            “{SURVIVAL_TIPS[tipIndex]}”
           </p>
         </div>
 
-        {/* Interactive CTA to Initialize Tape & Unlock WebAudio */}
+        {/* Primary Action */}
         <div className="mt-8 flex justify-center">
           {isReady ? (
             <button
               onClick={onComplete}
-              className="group px-8 py-4 bg-emerald-950 hover:bg-emerald-900 border border-emerald-500/80 text-emerald-200 rounded font-mono font-bold tracking-widest text-sm flex items-center gap-3 shadow-[0_0_25px_rgba(16,185,129,0.25)] transition-all hover:scale-105 active:scale-95 animate-pulse"
+              className="group px-8 py-4 bg-gradient-to-r from-red-950 to-red-800 hover:from-red-900 hover:to-red-700 border border-red-600/80 text-stone-100 rounded-lg font-gothic font-bold tracking-[0.14em] text-sm flex items-center gap-3 shadow-[0_12px_40px_rgba(127,29,29,0.55)] transition-transform duration-150 hover:scale-[1.03] active:scale-[0.98] whitespace-nowrap shrink-0 cursor-pointer"
             >
-              <Play className="w-4 h-4 text-emerald-400 fill-emerald-400 group-hover:scale-110 transition-transform" />
-              <span>[ PLAY EVIDENCE TAPE - INITIALIZE AUDIO ]</span>
+              <Skull className="w-4 h-4 text-red-300 group-hover:scale-110 transition-transform" />
+              <span>Enter the House</span>
             </button>
           ) : (
-            <div className="text-xs text-stone-500 flex items-center gap-2">
-              <span className="w-2 h-2 rounded-full bg-amber-500 animate-ping" />
-              <span>DECODING ANALOG TRACKS ({progress}%)...</span>
+            <div className="text-xs font-tabular text-stone-400">
+              Preparing dark interior · {progress}%
             </div>
           )}
         </div>
-      </div>
+      </main>
 
-      {/* Bottom Technical Bar */}
-      <div className="relative z-10 flex flex-wrap items-center justify-between text-[11px] text-stone-500 border-t border-stone-900 pt-3">
+      {/* Bottom Audio Notice */}
+      <footer className="relative z-10 flex flex-wrap items-center justify-between gap-4 text-xs text-stone-400 border-t border-stone-900/90 pt-4 font-prose">
         <div className="flex items-center gap-2">
-          <Volume2 className="w-3.5 h-3.5 text-stone-400" />
-          <span>BINAURAL / 3D SPATIAL AUDIO CALIBRATED</span>
+          <Volume2 className="w-4 h-4 text-red-400/80 shrink-0" />
+          <span>3D spatial creature audio enabled on entry</span>
         </div>
-        <div>
-          <span>SYSTEM ARCHITECTURE: ROJO + THREE.JS PBR</span>
-        </div>
-      </div>
+        <span className="text-stone-500">Headphones strongly recommended</span>
+      </footer>
     </div>
   );
 };

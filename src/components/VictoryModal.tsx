@@ -37,7 +37,7 @@ export const VictoryModal: React.FC<VictoryModalProps> = ({ stats, onRestart, on
             SURVIVOR RECOUNTS APPALACHIAN HORROR: "SOMETHING IS DRAGGING IN THE WALLS"
           </h2>
           <p className="text-sm italic text-stone-800 mt-1">
-            Local Investigator Flees Infamous Blackwood Hollow Estate Through Forgotten 19th Century Crypts
+            Local Investigator Escapes Blackwood Hollow Estate, Subterranean Crypts &amp; Abyssal Coal Mines Alive
           </p>
         </div>
 
@@ -76,8 +76,8 @@ export const VictoryModal: React.FC<VictoryModalProps> = ({ stats, onRestart, on
                 <span className="font-bold">{stats.vhsTapesCollected} / 3</span>
               </li>
               <li className="flex justify-between">
-                <span>EQUIPPED PERK:</span>
-                <span className="font-bold">{stats.equippedPerk}</span>
+                <span>D-CELL BATTERIES FOUND:</span>
+                <span className="font-bold">{stats.batteriesCollected}</span>
               </li>
             </ul>
           </div>
@@ -93,16 +93,16 @@ export const VictoryModal: React.FC<VictoryModalProps> = ({ stats, onRestart, on
           </div>
         )}
 
-        {/* Act III Teaser Banner (#50) */}
+        {/* All 3 Acts Cleared Banner */}
         <div className="mb-6 p-3 bg-[#241a13] border-2 border-[#5c4033] rounded text-stone-200 text-center font-mono">
-          <div className="text-[10px] uppercase tracking-widest text-amber-400 font-bold mb-1">
-            POST-CREDITS TEASER // CASE FILE 1975
+          <div className="text-[10px] uppercase tracking-widest text-emerald-400 font-bold mb-1">
+            CASE FILE 1974 CLOSED // ACTS I–III SURVIVED
           </div>
           <div className="text-sm font-bold text-amber-200">
-            "ACT III: THE BLACKWOOD COAL MINES — DEEP SHAFT COMMENCING SOON"
+            ESTATE, GOTHIC CRYPT &amp; BLACKWOOD COAL MINES CONQUERED
           </div>
           <p className="text-[10px] text-stone-400 mt-1">
-            The screams continue three hundred feet below sea level.
+            The Surface Extraction Lift sealed Shaft #3 — though the static in the timber never truly stopped.
           </p>
         </div>
 

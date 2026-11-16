@@ -1,6 +1,10 @@
-export type LevelAct = 'Lobby' | 'Act1_Appalachian' | 'Act2_Gothic' | 'Victory' | 'GameOver';
+export type LevelAct = 'Lobby' | 'Act1_Appalachian' | 'Act2_Gothic' | 'Act3_AbyssalMine' | 'Victory' | 'GameOver';
 
 export type SurvivalPerk = 'None' | 'TunnelRat' | 'GreasedHinges' | 'Eveready' | 'IronNerves';
+
+export type FlashlightPowerState = 'Full' | 'Dimming' | 'Critical' | 'Depleted';
+
+export type HideStyle = 'squeeze' | 'slide-under';
 
 export interface GameStats {
   health: number;
@@ -12,8 +16,16 @@ export interface GameStats {
   battery: number;
   maxBattery: number;
   isFlashlightOn: boolean;
+  flashlightPowerState: FlashlightPowerState;
+  batteriesCollected: number;
+  sanityGlitchIntensity: number;
+  activeGhostCount: number;
+  stressLevel: number;
   isHiding: boolean;
   hidingSpotId: string | null;
+  hidingStyle: HideStyle | null;
+  hidingFurnitureName: string | null;
+  isGrabbed: boolean;
   flaresCount: number;
   fusesCollected: number;
   fusesRequired: number;
@@ -23,6 +35,9 @@ export interface GameStats {
   sealsBroken: number;
   sealsRequired: number;
   isGateUnlocked: boolean;
+  mineRelaysActivated: number;
+  mineRelaysRequired: number;
+  isMineLiftUnlocked: boolean;
   isSolo: boolean;
   adrenalineUsed: boolean;
   // Phase 6 Crawl Space Biometrics
@@ -60,6 +75,9 @@ export interface GameStats {
     fragileSanity: boolean;
   };
   noiseLevelDb: number;
+  heartRateBpm: number;
+  stalkerDistance: number;
+  stalkerProximity: number;
   runStats: {
     startTime: number;
     completionTime: number;
@@ -87,8 +105,16 @@ export const INITIAL_GAME_STATE: GameStats = {
   battery: 100,
   maxBattery: 100,
   isFlashlightOn: false,
+  flashlightPowerState: 'Full',
+  batteriesCollected: 0,
+  sanityGlitchIntensity: 0,
+  activeGhostCount: 0,
+  stressLevel: 0,
   isHiding: false,
   hidingSpotId: null,
+  hidingStyle: null,
+  hidingFurnitureName: null,
+  isGrabbed: false,
   flaresCount: 0,
   fusesCollected: 0,
   fusesRequired: 3,
@@ -98,6 +124,9 @@ export const INITIAL_GAME_STATE: GameStats = {
   sealsBroken: 0,
   sealsRequired: 4,
   isGateUnlocked: false,
+  mineRelaysActivated: 0,
+  mineRelaysRequired: 3,
+  isMineLiftUnlocked: false,
   isSolo: false,
   adrenalineUsed: false,
   inCrawlspace: false,
@@ -130,6 +159,9 @@ export const INITIAL_GAME_STATE: GameStats = {
     fragileSanity: false,
   },
   noiseLevelDb: 0,
+  heartRateBpm: 65,
+  stalkerDistance: 999,
+  stalkerProximity: 0,
   runStats: {
     startTime: 0,
     completionTime: 0,

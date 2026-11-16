@@ -4,6 +4,11 @@ import { InteractiveObject } from '../world/LevelBuilder';
 
 export type StalkerState = 'Patrol' | 'InvestigateNoise' | 'Stalk' | 'Chase' | 'SearchLastKnown' | 'Stunned' | 'Attack';
 
+// Reusable scratchpads for spatial hunt audio panning (Zero-GC)
+const _upVec = new THREE.Vector3(0, 1, 0);
+const _rightVec = new THREE.Vector3();
+const _toStalker = new THREE.Vector3();
+
 export class StalkerEntity {
   public group: THREE.Group;
   public state: StalkerState = 'Patrol';
@@ -55,6 +60,9 @@ export class StalkerEntity {
   private bashingDoorObj: InteractiveObject | null = null;
   public isReachInGrabbing: boolean = false;
   private reachInTimer: number = 0;
+  private huntRadioTimer: number = 0.6;
+  private whisperProximityTimer: number = 1.8;
+  private wasBeingHunted: boolean = false;
 
   constructor(soundSynth: SoundSynthesizer) {
     this.soundSynth = soundSynth;
@@ -231,7 +239,8 @@ export class StalkerEntity {
     this.isReachInGrabbing = true;
     this.reachInTimer = 2.4;
     this.state = 'Attack';
-    this.group.position.set(ventPos.x, 0, ventPos.z + 1.2);
+    const floorY = ventPos.y < -8 ? -12.0 : (ventPos.y < -2 ? -5.0 : 0);
+    this.group.position.set(ventPos.x, floorY, ventPos.z + 1.2);
     this.group.lookAt(ventPos);
 
     // Kneel down and reach hook arm into vent
@@ -258,6 +267,9 @@ export class StalkerEntity {
     this.isStunned = true;
     this.stunTimer = durationSeconds;
     this.state = 'Stunned';
+    this.wasBeingHunted = false;
+    this.soundSynth.updateHuntRadioBed(false, 0, 0);
+    this.soundSynth.updateWhisperProximity(false, this.group.position.x, this.group.position.y, this.group.position.z, 0);
 
     // Stun recoil shriek audio
     this.soundSynth.playStalkerStunRecoil();
@@ -302,6 +314,9 @@ export class StalkerEntity {
 
     // 1. Handle Stunned State
     if (this.isStunned) {
+      this.soundSynth.updateHuntRadioBed(false, 0, 0);
+      this.soundSynth.updateWhisperProximity(false, this.group.position.x, this.group.position.y, this.group.position.z, 0);
+      this.wasBeingHunted = false;
       this.stunTimer -= dt;
 
       // Tremor spasm & backward stagger
@@ -375,6 +390,84 @@ export class StalkerEntity {
           }
         }
       }
+    }
+
+    // 3b. Hunted 1970s Radio-Style Audio Snippets & Spatialized Whispers (Proximity-Scaled)
+    const isBeingHunted =
+      this.state === 'Chase' ||
+      this.state === 'Stalk' ||
+      this.state === 'InvestigateNoise' ||
+      this.state === 'SearchLastKnown';
+
+    if (isBeingHunted) {
+      const rawProximity = THREE.MathUtils.clamp(1.0 - (distToPlayer - 2.0) / 28.0, 0.06, 1.0);
+      const huntIntensity =
+        this.state === 'Chase'
+          ? Math.max(0.35, rawProximity)
+          : rawProximity * 0.78;
+
+      _rightVec.crossVectors(cameraDir, _upVec);
+      if (_rightVec.lengthSq() > 0.0001) _rightVec.normalize();
+      _toStalker.subVectors(this.group.position, playerPos);
+      _toStalker.y = 0;
+      if (_toStalker.lengthSq() > 0.0001) _toStalker.normalize();
+      const pan = THREE.MathUtils.clamp(_toStalker.dot(_rightVec), -0.95, 0.95);
+
+      this.soundSynth.updateHuntRadioBed(true, huntIntensity, pan);
+
+      if (!this.wasBeingHunted) {
+        this.huntRadioTimer = Math.min(this.huntRadioTimer, 0.2);
+      }
+
+      this.huntRadioTimer -= dt;
+      if (this.huntRadioTimer <= 0) {
+        this.soundSynth.playHuntRadioSnippet(huntIntensity, pan);
+        const minCd = THREE.MathUtils.lerp(4.8, 1.35, huntIntensity);
+        const jitterCd = THREE.MathUtils.lerp(2.5, 1.1, huntIntensity);
+        this.huntRadioTimer = minCd + Math.random() * jitterCd;
+      }
+      this.wasBeingHunted = true;
+    } else {
+      this.soundSynth.updateHuntRadioBed(false, 0, 0);
+      this.huntRadioTimer = 0.45;
+      this.wasBeingHunted = false;
+    }
+
+    // 3c. Localized 3D Whisper Proximity System (triggers at any AI state within 28m, scaling by distance)
+    const whisperRange = 28.0;
+    if (distToPlayer < whisperRange) {
+      const distNorm = THREE.MathUtils.clamp(1.0 - (distToPlayer - 2.0) / (whisperRange - 2.0), 0.04, 1.0);
+      const stateBoost = this.state === 'Chase' ? 1.15 : this.state === 'Stalk' ? 1.05 : 0.85;
+      const whisperIntensity = THREE.MathUtils.clamp(distNorm * stateBoost, 0.04, 1.0);
+
+      this.soundSynth.updateWhisperProximity(
+        true,
+        this.group.position.x,
+        this.group.position.y,
+        this.group.position.z,
+        whisperIntensity
+      );
+
+      this.whisperProximityTimer -= dt;
+      if (this.whisperProximityTimer <= 0) {
+        this.soundSynth.playWhisperProximityClip(
+          this.group.position.x,
+          this.group.position.y,
+          this.group.position.z,
+          whisperIntensity
+        );
+        const baseCd = THREE.MathUtils.lerp(6.4, 1.35, whisperIntensity);
+        this.whisperProximityTimer = baseCd + Math.random() * THREE.MathUtils.lerp(2.6, 0.85, whisperIntensity);
+      }
+    } else {
+      this.soundSynth.updateWhisperProximity(
+        false,
+        this.group.position.x,
+        this.group.position.y,
+        this.group.position.z,
+        0
+      );
+      this.whisperProximityTimer = Math.min(this.whisperProximityTimer, 1.1);
     }
 
     // Handle Reach-In Grab (#5)

@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { HorrorEngine } from './game/HorrorEngine';
-import { GameStats, INITIAL_GAME_STATE, LevelAct } from './game/systems/GameState';
+import { HorrorEngine, GrabMinigameType } from './game/HorrorEngine';
+import { GameStats, HideStyle, INITIAL_GAME_STATE, LevelAct } from './game/systems/GameState';
+import { InteractiveObject } from './game/world/LevelBuilder';
 import { HorrorHUD } from './components/HorrorHUD';
 import { LoadingScreen } from './components/LoadingScreen';
 import { TitleScreen } from './components/TitleScreen';
@@ -9,6 +10,7 @@ import { LoreNoteModal } from './components/LoreNoteModal';
 import { RojoExportHub } from './components/RojoExportHub';
 import { GameOverModal } from './components/GameOverModal';
 import { VictoryModal } from './components/VictoryModal';
+import { GrabEscapeModal } from './components/GrabEscapeModal';
 
 export default function App() {
   const canvasMountRef = useRef<HTMLDivElement>(null);
@@ -18,6 +20,7 @@ export default function App() {
   const [stats, setStats] = useState<GameStats>(INITIAL_GAME_STATE);
   const [currentAct, setCurrentAct] = useState<LevelAct>('Lobby');
   const [promptText, setPromptText] = useState<string | null>(null);
+  const [targetHideInfo, setTargetHideInfo] = useState<{ name: string; hideStyle: HideStyle } | null>(null);
   const [isMuted, setIsMuted] = useState<boolean>(false);
   const [isCrouching, setIsCrouching] = useState<boolean>(false);
 
@@ -26,6 +29,7 @@ export default function App() {
   const [showRojoHub, setShowRojoHub] = useState<boolean>(false);
   const [activeLoreNote, setActiveLoreNote] = useState<{ title: string; body: string } | null>(null);
   const [showPadlockModal, setShowPadlockModal] = useState<boolean>(false);
+  const [activeGrabMinigame, setActiveGrabMinigame] = useState<GrabMinigameType | null>(null);
 
   // Initialize Three.js Horror Engine once
   useEffect(() => {
@@ -40,8 +44,14 @@ export default function App() {
       setIsCrouching(engine.isCrouching);
     };
 
-    engine.onPromptChange = (prompt: string | null) => {
+    engine.onPromptChange = (prompt: string | null, targetObject: InteractiveObject | null) => {
       setPromptText(prompt);
+      if (targetObject && targetObject.type === 'HidingSpot') {
+        const hideStyle: HideStyle = (targetObject.extraData?.hideStyle as HideStyle) || 'squeeze';
+        setTargetHideInfo({ name: targetObject.name, hideStyle });
+      } else {
+        setTargetHideInfo(null);
+      }
       setIsCrouching(engine.isCrouching);
     };
 
@@ -57,6 +67,12 @@ export default function App() {
       if (document.pointerLockElement) {
         document.exitPointerLock();
       }
+    };
+
+    engine.onGrabStarted = (minigameType: GrabMinigameType) => {
+      setActiveLoreNote(null);
+      setShowPadlockModal(false);
+      setActiveGrabMinigame(minigameType);
     };
 
     return () => {
@@ -101,6 +117,8 @@ export default function App() {
   };
 
   const handleRestart = () => {
+    setActiveGrabMinigame(null);
+    setTargetHideInfo(null);
     if (engineRef.current) {
       engineRef.current.restartGame();
     }
@@ -119,12 +137,12 @@ export default function App() {
         <canvas ref={canvasRef} className="w-full h-full block cursor-crosshair" />
       </div>
 
-      {/* 2. 1970s VHS Found-Footage Case File Loading Screen (Initial Boot) */}
+      {/* 2. Atmospheric Prelude Loading Screen */}
       {showLoadingScreen && (
         <LoadingScreen onComplete={handleLoadingComplete} />
       )}
 
-      {/* 3. Title Screen Overlay (Before game launch) */}
+      {/* 3. Main Menu Overlay */}
       {!showLoadingScreen && showTitleScreen && (
         <TitleScreen
           onStartSolo={handleStartSolo}
@@ -140,6 +158,7 @@ export default function App() {
           stats={stats}
           currentAct={currentAct}
           promptText={promptText}
+          targetHideInfo={targetHideInfo}
           isMuted={isMuted}
           isCrouching={isCrouching}
           onToggleMute={handleToggleMute}
@@ -168,7 +187,19 @@ export default function App() {
         />
       )}
 
-      {/* 7. Game Over Modal */}
+      {/* 7. Grab Escape Struggle Minigame */}
+      {activeGrabMinigame && currentAct !== 'GameOver' && currentAct !== 'Victory' && (
+        <GrabEscapeModal
+          minigameType={activeGrabMinigame}
+          onFeedback={(kind) => engineRef.current?.playGrabStruggleFeedback(kind)}
+          onComplete={(escaped) => {
+            setActiveGrabMinigame(null);
+            engineRef.current?.resolveGrabEscape(escaped);
+          }}
+        />
+      )}
+
+      {/* 8. Game Over Modal */}
       {currentAct === 'GameOver' && (
         <GameOverModal
           stats={stats}
@@ -177,7 +208,7 @@ export default function App() {
         />
       )}
 
-      {/* 8. Victory Modal */}
+      {/* 9. Victory Modal */}
       {currentAct === 'Victory' && (
         <VictoryModal
           stats={stats}
@@ -186,7 +217,7 @@ export default function App() {
         />
       )}
 
-      {/* 9. Rojo Architecture & Luau Code Hub */}
+      {/* 10. Rojo Architecture & Luau Code Hub */}
       {showRojoHub && <RojoExportHub onClose={() => setShowRojoHub(false)} />}
     </div>
   );

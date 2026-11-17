@@ -73,7 +73,9 @@ function ProceduralGreyboxBuilder.BuildLobby(): Model
     spawnLocation.Size = Vector3.new(8, 1, 8)
     spawnLocation.CFrame = CFrame.new(0, 1.5, 15)
     spawnLocation.Anchored = true
-    spawnLocation.CanCollide = false
+    spawnLocation.CanCollide = true
+    spawnLocation.Enabled = true
+    spawnLocation.Neutral = true
     spawnLocation.Transparency = 1
     spawnLocation.Duration = 0
     spawnLocation.Parent = lobbyModel

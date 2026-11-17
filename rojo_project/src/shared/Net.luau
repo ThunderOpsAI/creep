@@ -42,10 +42,12 @@ export type EventName =
     | "DrawerInteracted"
     | "DumbwaiterMove"
     | "SteamValveToggle"
+    | "SaveCheckpoint"
 
 export type FunctionName =
     | "GetSessionState"
     | "ReadLoreNote"
+    | "LoadCheckpoint"
 
 local Net = {}
 

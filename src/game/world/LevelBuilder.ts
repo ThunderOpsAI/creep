@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { ProceduralTextures } from '../textures/ProceduralTextures';
 import { LevelExpansion } from './LevelExpansion';
 import { buildLevel3AbyssalMine, createBatteryPackMesh } from './Level3MineBuilder';
+import { CHAPTER_PALETTES, createStandardMaterial } from './LevelMaterials';
+import { buildInstancedProps } from './InstancedPropBuilder';
 
 export type InteractiveType =
   | 'Door'
@@ -103,6 +105,17 @@ export class LevelBuilder {
     wallpaperTex.repeat.set(3, 2);
     stoneTex.repeat.set(6, 6);
     runnerTex.repeat.set(1, 4);
+
+    // Instanced structural support beams (frustum-culled for performance)
+    const beamGeo = new THREE.BoxGeometry(0.35, 3.6, 0.35);
+    const beamMat = createStandardMaterial(CHAPTER_PALETTES[1].wallColor, 0.9, 0.05);
+    const instancedBeams = buildInstancedProps(beamGeo, beamMat, [
+      { position: new THREE.Vector3(-11.5, 1.8, -5.5) },
+      { position: new THREE.Vector3(11.5, 1.8, -5.5) },
+      { position: new THREE.Vector3(-11.5, 1.8, 11.5) },
+      { position: new THREE.Vector3(11.5, 1.8, 11.5) },
+    ]);
+    scene.add(instancedBeams);
 
     const woodMat = new THREE.MeshStandardMaterial({
       map: woodPlankTex,

@@ -11,6 +11,7 @@
     - Dynamically scales required fuses (2 in Solo vs. 3 in Co-op) and seals (2 in Solo vs. 4 in Co-op).
 ]]
 
+local Players = game:GetService("Players")
 local Workspace = game:GetService("Workspace")
 
 local Types = require(game:GetService("ReplicatedStorage"):WaitForChild("Shared"):WaitForChild("Types") :: ModuleScript)
@@ -120,6 +121,14 @@ function PuzzleService.HandleInteraction(player: Player, payload: Types.Interact
         if target.Name == "CellarDoor" then
             if session.IsPadlockUnlocked and session.IsGeneratorRestored then
                 print("[PuzzleService] Player descending through cellar door to Act II.")
+                GameManager.TransitionToAct("Act2_Gothic")
+                local act2Spawn = Vector3.new(0, -46, 395)
+                for _, p in ipairs(Players:GetPlayers()) do
+                    local char = p.Character
+                    if char and char:FindFirstChild("HumanoidRootPart") then
+                        (char.HumanoidRootPart :: BasePart).CFrame = CFrame.new(act2Spawn)
+                    end
+                end
             end
         else
             if target:GetAttribute("IsLocked") ~= true and target:GetAttribute("IsBarricaded") ~= true then

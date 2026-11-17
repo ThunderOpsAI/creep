@@ -11,6 +11,8 @@
  * - Stalker tells: guttural breath, screech, stun recoil shriek, and jump scare stinger
  */
 
+import { createNoiseBuffer } from './AudioUtils';
+
 export class SoundSynthesizer {
   private ctx: AudioContext | null = null;
   private isMuted: boolean = false;
@@ -72,6 +74,16 @@ export class SoundSynthesizer {
     this.initCtx();
   }
 
+  public getContext(): AudioContext | null {
+    return this.ctx;
+  }
+
+  public setMasterVolume(volume: number) {
+    if (this.masterGain && this.ctx && !this.isMuted) {
+      this.masterGain.gain.setValueAtTime(Math.max(0, Math.min(1, volume)), this.ctx.currentTime);
+    }
+  }
+
   public setMuted(muted: boolean) {
     this.isMuted = muted;
     if (this.masterGain && this.ctx) {
@@ -87,13 +99,8 @@ export class SoundSynthesizer {
   private startRainAndDrone() {
     if (!this.ctx || !this.masterGain) return;
 
-    // Procedural rain noise
-    const bufferSize = this.ctx.sampleRate * 2;
-    const noiseBuffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
-    const output = noiseBuffer.getChannelData(0);
-    for (let i = 0; i < bufferSize; i++) {
-      output[i] = Math.random() * 2 - 1;
-    }
+    // Procedural rain noise via AudioUtils
+    const noiseBuffer = createNoiseBuffer(this.ctx, 2, 'white');
 
     const whiteNoise = this.ctx.createBufferSource();
     whiteNoise.buffer = noiseBuffer;

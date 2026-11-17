@@ -172,6 +172,27 @@ function GameManager.Init()
         end
     end)
 
+    -- Checkpoint Save / Load remotes
+    local saveCheckpointEvent = Net.ServerGetEvent("SaveCheckpoint")
+    saveCheckpointEvent.OnServerEvent:Connect(function(player)
+        local stats = currentSession.Players[player.UserId]
+        if stats then
+            GameManager.SaveCheckpoint(player, {
+                Act = currentSession.Act,
+                Health = stats.Health,
+                Sanity = stats.Sanity,
+                Battery = stats.Battery,
+                Stamina = stats.Stamina,
+            })
+        end
+    end)
+
+    local loadCheckpointFunc = Net.ServerGetFunction("LoadCheckpoint")
+    loadCheckpointFunc.OnServerInvoke = function(player)
+        local data, err = GameManager.LoadCheckpoint(player)
+        return { data = data, error = err }
+    end
+
     print("[GameManager] Initialization complete. Code generated:", currentSession.PadlockCode)
 end
 
@@ -203,6 +224,23 @@ function GameManager.OnPlayerAdded(player: Player)
     }
     currentSession.Players[player.UserId] = stats
     currentSession.PlayerCount = #Players:GetPlayers()
+
+    local function placeInLobby(character: Model)
+        if currentSession.Act ~= "Lobby" then
+            return
+        end
+        local hrp = character:WaitForChild("HumanoidRootPart", 5) :: BasePart?
+        if hrp then
+            task.wait(0.05)
+            hrp.AssemblyLinearVelocity = Vector3.zero
+            hrp.CFrame = CFrame.new(0, 5, 15)
+        end
+    end
+
+    player.CharacterAdded:Connect(placeInLobby)
+    if player.Character then
+        task.spawn(placeInLobby, player.Character)
+    end
 end
 
 function GameManager.OnPlayerRemoving(player: Player)
@@ -290,13 +328,40 @@ function GameManager.LaunchGame(queueType: "Coop" | "Solo")
         print(string.format("[GameManager] Co-op mode launched for %d players! Fuses: %d, Seals: %d, ChaseSpeed: %.1f", activePlayers, diff.FusesRequired, diff.SealsRequired, diff.MonsterChaseSpeed))
     end
 
-    -- Teleport / Local Transition to Act 1 Porch (Seamless Studio test mode)
+    -- Teleport / Local Transition to Act spawn (Act 1 Porch or resumed Act 2 Crypt)
     local act1SpawnPosition = Vector3.new(0, 4, 155)
+    local act2SpawnPosition = Vector3.new(0, -46, 395)
     for _, player in ipairs(Players:GetPlayers()) do
+        local saved, _ = GameManager.LoadCheckpoint(player)
+        local stats = currentSession.Players[player.UserId]
+        local spawnPos = act1SpawnPosition
+        if saved and stats then
+            stats.Health = saved.Health or stats.Health
+            stats.Sanity = saved.Sanity or stats.Sanity
+            stats.Battery = saved.Battery or stats.Battery
+            stats.Stamina = saved.Stamina or stats.Stamina
+            if saved.Act then
+                currentSession.Act = saved.Act
+                if saved.Act == "Act2_Gothic" then
+                    spawnPos = act2SpawnPosition
+                end
+            end
+        end
+
         local character = player.Character
         if character and character:FindFirstChild("HumanoidRootPart") then
             local hrp = character.HumanoidRootPart :: BasePart
-            hrp.CFrame = CFrame.new(act1SpawnPosition)
+            hrp.CFrame = CFrame.new(spawnPos)
+        end
+
+        if stats then
+            GameManager.SaveCheckpoint(player, {
+                Act = currentSession.Act,
+                Health = stats.Health,
+                Sanity = stats.Sanity,
+                Battery = stats.Battery,
+                Stamina = stats.Stamina,
+            })
         end
     end
 
@@ -304,8 +369,51 @@ function GameManager.LaunchGame(queueType: "Coop" | "Solo")
     Net.FireAllClients("GameStateSync", currentSession)
 end
 
+function GameManager.TransitionToAct(newAct: Types.LevelAct)
+    currentSession.Act = newAct
+    for _, player in ipairs(Players:GetPlayers()) do
+        local stats = currentSession.Players[player.UserId]
+        if stats then
+            GameManager.SaveCheckpoint(player, {
+                Act = newAct,
+                Health = stats.Health,
+                Sanity = stats.Sanity,
+                Battery = stats.Battery,
+                Stamina = stats.Stamina,
+            })
+        end
+    end
+    Net.FireAllClients("GameStateSync", currentSession)
+end
+
 function GameManager.GetSession(): Types.GameState
     return currentSession
+end
+
+local DataStoreService = game:GetService("DataStoreService")
+local CHECKPOINT_STORE_NAME = "CrawlspaceCheckpoints_v1"
+
+function GameManager.SaveCheckpoint(player: Player, checkpointData: { [string]: any }): (boolean, string?)
+    local ok, err = pcall(function()
+        local store = DataStoreService:GetDataStore(CHECKPOINT_STORE_NAME)
+        store:SetAsync("player_" .. tostring(player.UserId), checkpointData)
+    end)
+    if not ok then
+        return false, tostring(err)
+    end
+    return true, nil
+end
+
+function GameManager.LoadCheckpoint(player: Player): ({ [string]: any }?, string?)
+    local result: { [string]: any }? = nil
+    local ok, err = pcall(function()
+        local store = DataStoreService:GetDataStore(CHECKPOINT_STORE_NAME)
+        result = store:GetAsync("player_" .. tostring(player.UserId))
+    end)
+    if not ok then
+        return nil, tostring(err)
+    end
+    return result, nil
 end
 
 return GameManager

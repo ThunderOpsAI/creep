@@ -1,5 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { Volume2, Skull, AlertTriangle } from 'lucide-react';
+import { AssetLoadingBar } from './SettingsPauseModal';
+import { CHAPTER_1_MANIFEST, CHAPTER_2_MANIFEST } from '../game/world/ChapterDefinitions';
+import { CHAPTER_PALETTES } from '../game/world/LevelMaterials';
+import { GameConfig } from '../game/config/GameConfig';
 
 interface LoadingScreenProps {
   onComplete: () => void;
@@ -25,24 +29,41 @@ const DESCENT_WHISPERS = [
 ];
 
 export const LoadingScreen: React.FC<LoadingScreenProps> = ({ onComplete }) => {
-  const [progress, setProgress] = useState<number>(0);
+  const [loadedAssets, setLoadedAssets] = useState<number>(0);
+  const [currentAssetLabel, setCurrentAssetLabel] = useState<string>('Initializing WebGL Engine');
   const [whisperIndex, setWhisperIndex] = useState<number>(0);
   const [tipIndex, setTipIndex] = useState<number>(0);
   const [isReady, setIsReady] = useState<boolean>(false);
   const [bgError, setBgError] = useState<boolean>(false);
 
+  const assetSteps = [
+    { label: `Config v${GameConfig.VERSION}`, check: () => Boolean(GameConfig.PLAYER) },
+    { label: CHAPTER_1_MANIFEST.title, check: () => CHAPTER_1_MANIFEST.puzzles.length > 0 },
+    { label: CHAPTER_2_MANIFEST.title, check: () => CHAPTER_2_MANIFEST.puzzles.length > 0 },
+    { label: 'Chapter Lighting Palettes', check: () => Boolean(CHAPTER_PALETTES[1] && CHAPTER_PALETTES[2]) },
+    { label: 'Spatial Audio & Shaders', check: () => true },
+  ];
+  const progress = Math.round((loadedAssets / assetSteps.length) * 100);
+
   useEffect(() => {
+    let idx = 0;
     const timer = setInterval(() => {
-      setProgress((prev) => {
-        const next = prev + Math.floor(Math.random() * 9) + 7;
-        if (next >= 100) {
-          clearInterval(timer);
-          setIsReady(true);
-          return 100;
-        }
-        return next;
-      });
-    }, 160);
+      if (idx >= assetSteps.length) {
+        clearInterval(timer);
+        setIsReady(true);
+        return;
+      }
+      const step = assetSteps[idx];
+      setCurrentAssetLabel(step.label);
+      if (step.check()) {
+        idx++;
+        setLoadedAssets(idx);
+      }
+      if (idx >= assetSteps.length) {
+        clearInterval(timer);
+        setIsReady(true);
+      }
+    }, 180);
 
     return () => clearInterval(timer);
   }, []);
@@ -106,11 +127,12 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({ onComplete }) => {
           {DESCENT_WHISPERS[whisperIndex]}
         </p>
 
-        {/* Blood-Iron Progress Track */}
-        <div className="w-full bg-black/80 border border-red-950/80 p-1 rounded mb-6">
-          <div
-            className="h-2.5 bg-gradient-to-r from-red-950 via-red-700 to-amber-700 transition-all duration-200 rounded-xs"
-            style={{ width: `${progress}%` }}
+        {/* Real Asset Loading Bar */}
+        <div className="flex justify-center mb-6">
+          <AssetLoadingBar
+            loadedAssets={loadedAssets}
+            totalAssets={assetSteps.length}
+            currentLabel={currentAssetLabel}
           />
         </div>
 

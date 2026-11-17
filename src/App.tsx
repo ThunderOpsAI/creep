@@ -11,6 +11,8 @@ import { RojoExportHub } from './components/RojoExportHub';
 import { GameOverModal } from './components/GameOverModal';
 import { VictoryModal } from './components/VictoryModal';
 import { GrabEscapeModal } from './components/GrabEscapeModal';
+import { SettingsPauseModal } from './components/SettingsPauseModal';
+import { GameSettings, SettingsStore } from './game/systems/SettingsStore';
 
 export default function App() {
   const canvasMountRef = useRef<HTMLDivElement>(null);
@@ -30,6 +32,8 @@ export default function App() {
   const [activeLoreNote, setActiveLoreNote] = useState<{ title: string; body: string } | null>(null);
   const [showPadlockModal, setShowPadlockModal] = useState<boolean>(false);
   const [activeGrabMinigame, setActiveGrabMinigame] = useState<GrabMinigameType | null>(null);
+  const [isPaused, setIsPaused] = useState<boolean>(false);
+  const [settings, setSettings] = useState<GameSettings>(() => SettingsStore.load());
 
   // Initialize Three.js Horror Engine once
   useEffect(() => {
@@ -73,6 +77,10 @@ export default function App() {
       setActiveLoreNote(null);
       setShowPadlockModal(false);
       setActiveGrabMinigame(minigameType);
+    };
+
+    engine.onPauseToggle = (paused: boolean) => {
+      setIsPaused(paused);
     };
 
     return () => {
@@ -219,6 +227,75 @@ export default function App() {
 
       {/* 10. Rojo Architecture & Luau Code Hub */}
       {showRojoHub && <RojoExportHub onClose={() => setShowRojoHub(false)} />}
+
+      {/* 11. Pause & Settings Modal */}
+      <SettingsPauseModal
+        isOpen={isPaused}
+        settings={settings}
+        onChange={(next) => {
+          setSettings(next);
+          SettingsStore.save(next);
+          engineRef.current?.applySettings(next);
+        }}
+        onResume={() => engineRef.current?.setPaused(false)}
+        onSaveCheckpoint={() => engineRef.current?.saveCheckpoint() ?? false}
+        onResumeCheckpoint={() =>
+          engineRef.current?.resumeFromCheckpoint() ?? {
+            resumed: false,
+            error: 'Engine not initialized',
+          }
+        }
+        onQuitToTitle={() => {
+          engineRef.current?.setPaused(false);
+          setShowTitleScreen(true);
+        }}
+      />
+
+      {/* 12. Mobile Touch Controls Overlay */}
+      {settings.mobileControlsEnabled && !showTitleScreen && !showLoadingScreen && !isPaused && (
+        <div className="fixed inset-x-4 bottom-4 z-40 flex items-end justify-between pointer-events-none">
+          <div className="grid grid-cols-3 gap-1.5 pointer-events-auto">
+            <div />
+            <button
+              onTouchStart={() => engineRef.current?.setVirtualKey('KeyW', true)}
+              onTouchEnd={() => engineRef.current?.setVirtualKey('KeyW', false)}
+              className="w-12 h-12 rounded bg-stone-900/80 border border-stone-700 text-stone-200 font-bold"
+            >W</button>
+            <div />
+            <button
+              onTouchStart={() => engineRef.current?.setVirtualKey('KeyA', true)}
+              onTouchEnd={() => engineRef.current?.setVirtualKey('KeyA', false)}
+              className="w-12 h-12 rounded bg-stone-900/80 border border-stone-700 text-stone-200 font-bold"
+            >A</button>
+            <button
+              onTouchStart={() => engineRef.current?.setVirtualKey('KeyS', true)}
+              onTouchEnd={() => engineRef.current?.setVirtualKey('KeyS', false)}
+              className="w-12 h-12 rounded bg-stone-900/80 border border-stone-700 text-stone-200 font-bold"
+            >S</button>
+            <button
+              onTouchStart={() => engineRef.current?.setVirtualKey('KeyD', true)}
+              onTouchEnd={() => engineRef.current?.setVirtualKey('KeyD', false)}
+              className="w-12 h-12 rounded bg-stone-900/80 border border-stone-700 text-stone-200 font-bold"
+            >D</button>
+          </div>
+          <div className="flex flex-col gap-2 pointer-events-auto">
+            <button
+              onClick={() => engineRef.current?.setPaused(true)}
+              className="px-3 py-2 rounded bg-stone-900/80 border border-stone-700 text-xs text-stone-200"
+            >Pause</button>
+            <button
+              onTouchStart={() => engineRef.current?.setVirtualKey('KeyE', true)}
+              onTouchEnd={() => engineRef.current?.setVirtualKey('KeyE', false)}
+              className="px-3 py-2 rounded bg-amber-700/80 border border-amber-500 text-xs text-white font-semibold"
+            >Interact</button>
+            <button
+              onTouchStart={() => engineRef.current?.setVirtualKey('KeyF', true)}
+              onTouchEnd={() => engineRef.current?.setVirtualKey('KeyF', false)}
+              className="px-3 py-2 rounded bg-stone-800/80 border border-stone-600 text-xs text-stone-200"
+            >Light</button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

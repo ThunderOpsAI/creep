@@ -350,5 +350,19 @@ export const ROJO_FILES: RojoFile[] = ${JSON.stringify(rojoFiles, null, 2)};
 export const PHASE_REPORTS: PhaseReport[] = ${JSON.stringify(phaseReports, null, 2)};
 `;
 
+const rojoProjectDir = path.join(rootDir, 'rojo_project');
+const rojoProjectSrcDir = path.join(rojoProjectDir, 'src');
+if (fs.existsSync(rojoProjectSrcDir)) {
+  fs.rmSync(rojoProjectSrcDir, { recursive: true, force: true });
+}
+
+for (const cfg of fileConfigs) {
+  const fullPath = path.join(rootDir, cfg.realPath);
+  if (!fs.existsSync(fullPath)) continue;
+  const destPath = path.join(rojoProjectDir, cfg.path);
+  fs.mkdirSync(path.dirname(destPath), { recursive: true });
+  fs.copyFileSync(fullPath, destPath);
+}
+
 fs.writeFileSync(path.join(rootDir, 'src/data/rojoSourceCode.ts'), tsContent, 'utf8');
-console.log('Successfully generated src/data/rojoSourceCode.ts with ' + rojoFiles.length + ' files and ' + phaseReports.length + ' phase reports.');
+console.log('Successfully synced rojo_project/ and generated src/data/rojoSourceCode.ts with ' + rojoFiles.length + ' files and ' + phaseReports.length + ' phase reports.');

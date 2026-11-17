@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { SoundSynthesizer } from '../audio/SoundSynthesizer';
 import { InteractiveObject } from '../world/LevelBuilder';
+import { GameConfig } from '../config/GameConfig';
+import { StalkerStateMachine, StalkerSensoryInput, StalkerTickResult } from '../systems/StalkerStateMachine';
 
 export type StalkerState = 'Patrol' | 'InvestigateNoise' | 'Stalk' | 'Chase' | 'SearchLastKnown' | 'Stunned' | 'Attack';
 
@@ -63,6 +65,17 @@ export class StalkerEntity {
   private huntRadioTimer: number = 0.6;
   private whisperProximityTimer: number = 1.8;
   private wasBeingHunted: boolean = false;
+  public readonly stateMachine = new StalkerStateMachine();
+
+  public evaluateBehavior(input: StalkerSensoryInput): StalkerTickResult {
+    return this.stateMachine.tick(input);
+  }
+
+  public getBasePatrolSpeed(chapter: 1 | 2 | 3): number {
+    return chapter >= 2
+      ? GameConfig.STALKER.PatrolSpeed * GameConfig.STALKER.Chapter2SpeedScale
+      : GameConfig.STALKER.PatrolSpeed;
+  }
 
   constructor(soundSynth: SoundSynthesizer) {
     this.soundSynth = soundSynth;
@@ -302,7 +315,9 @@ export class StalkerEntity {
     isPlayerHiding: boolean,
     isFlashlightOn: boolean,
     cameraDir: THREE.Vector3,
-    onPlayerCaught: () => void
+    onPlayerCaught: () => void,
+    chapter: 1 | 2 | 3 = 1,
+    isPlayerHoldingBreath: boolean = false
   ) {
     this.screechCooldown = Math.max(0, this.screechCooldown - dt);
     this.stageTimer += dt;
@@ -342,6 +357,27 @@ export class StalkerEntity {
 
     const distToPlayer = this.group.position.distanceTo(playerPos);
 
+    // Evaluate deterministic state machine for chapter scaling & hiding-spot breath check
+    const smResult = this.evaluateBehavior({
+      dt,
+      chapter,
+      seesPlayer: this.state === 'Chase' || this.state === 'Stalk',
+      playerFlashlightOn: isFlashlightOn,
+      hearsNoise: this.state === 'InvestigateNoise',
+      noiseIntensity: this.state === 'InvestigateNoise' ? 0.8 : 0,
+      playerIsHiding: isPlayerHiding,
+      playerHoldingBreath: isPlayerHoldingBreath,
+      distanceToHidingSpot: distToPlayer,
+    });
+    if (smResult.detectedInHiding) {
+      this.state = 'Chase';
+      this.lastKnownPosition = playerPos.clone();
+      if (this.screechCooldown <= 0) {
+        this.soundSynth.playStalkerScreech();
+        this.screechCooldown = 5.0;
+      }
+    }
+
     // 2. Direct Flashlight Blinding Detection
     // If player is looking directly at Stalker's eyes with flashlight on within 12 meters
     if (isFlashlightOn && !isPlayerHiding && distToPlayer < 12.0) {
@@ -362,10 +398,10 @@ export class StalkerEntity {
       this.flashlightFocusTimer = Math.max(0, this.flashlightFocusTimer - dt * 2);
     }
 
-    // 3. Sight & Sensory Detection (Stage dependent)
+    // 3. Sight & Sensory Detection (Stage + Chapter dependent via StalkerStateMachine)
     if (!isPlayerHiding) {
-      let maxDetectRange = this.stage === 1 ? 10.0 : 18.0;
-      if (isFlashlightOn) maxDetectRange = this.stage === 1 ? 18.0 : 30.0;
+      const stageRatio = this.stage === 1 ? 0.55 : 1.0;
+      const maxDetectRange = smResult.sightRange * stageRatio;
 
       if (distToPlayer <= maxDetectRange) {
         const toPlayer = new THREE.Vector3().subVectors(playerPos, this.group.position).normalize();
@@ -540,10 +576,10 @@ export class StalkerEntity {
 
     // 4. State Machine Navigation
     let targetPos = new THREE.Vector3();
-    let moveSpeed = 2.2 * (1.0 + this.rageTier * 0.08);
+    let moveSpeed = this.getBasePatrolSpeed(chapter) * (1.0 + this.rageTier * 0.08);
 
     if (this.state === 'Chase') {
-      if (isPlayerHiding) {
+      if (isPlayerHiding && !smResult.detectedInHiding) {
         this.state = 'SearchLastKnown';
         this.searchTimer = 6.0;
         this.isFakingOut = Math.random() > 0.45;
@@ -551,7 +587,7 @@ export class StalkerEntity {
         targetPos = this.lastKnownPosition || this.group.position;
       } else {
         targetPos = playerPos;
-        moveSpeed = 4.8 * (1.0 + this.rageTier * 0.08);
+        moveSpeed = smResult.moveSpeed * 0.72 * (1.0 + this.rageTier * 0.08);
 
         if (distToPlayer < 2.2) {
           this.state = 'Attack';
@@ -600,7 +636,7 @@ export class StalkerEntity {
     } else { // Patrol
       if (this.waypoints.length > 0) {
         targetPos = this.waypoints[this.currentWaypointIndex];
-        moveSpeed = (this.stage === 1 ? 1.8 : 2.4) * (1.0 + this.rageTier * 0.08);
+        moveSpeed = this.getBasePatrolSpeed(chapter) * (this.stage === 1 ? 0.52 : 0.68) * (1.0 + this.rageTier * 0.08);
         if (this.group.position.distanceTo(targetPos) < 1.8) {
           this.currentWaypointIndex = (this.currentWaypointIndex + 1) % this.waypoints.length;
         }

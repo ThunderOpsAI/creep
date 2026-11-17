@@ -9,6 +9,21 @@ import { LevelBuilder, InteractiveObject, HazardZone, CrawlspaceZone } from './w
 import { StalkerEntity } from './entities/StalkerEntity';
 import { GhostHallucinationManager } from './entities/GhostEntity';
 import { GameStats, HideStyle, INITIAL_GAME_STATE, LevelAct } from './systems/GameState';
+import { GameConfig } from './config/GameConfig';
+import { InputSystem } from './systems/InputSystem';
+import { RenderSystem } from './systems/RenderSystem';
+import { CollisionSystem } from './systems/CollisionSystem';
+import { UpdateSystem } from './systems/UpdateSystem';
+import { AdaptiveAudioSystem } from './audio/AdaptiveAudioSystem';
+import { CheckpointSystem } from './systems/CheckpointSystem';
+import {
+  CHAPTER_1_MANIFEST,
+  CHAPTER_2_MANIFEST,
+  createChapterPuzzleSession,
+} from './world/ChapterDefinitions';
+import { AtmosphereController } from './world/AtmosphereController';
+import { PostProcessSystem } from './systems/PostProcessSystem';
+import { GameSettings, SettingsStore } from './systems/SettingsStore';
 
 export type GrabMinigameType = 'mash' | 'skillcheck' | 'sequence';
 
@@ -426,6 +441,19 @@ export class HorrorEngine {
   private targetFov: number = 70;
   private lastTime: number = performance.now();
 
+  // Modular Subsystems
+  public readonly inputSystem = new InputSystem();
+  private renderSystem?: RenderSystem;
+  private readonly collisionSystem = new CollisionSystem();
+  private readonly updateSystem = new UpdateSystem();
+  private readonly adaptiveAudio = new AdaptiveAudioSystem();
+  private readonly atmosphere = new AtmosphereController();
+  private readonly postProcess = new PostProcessSystem();
+  public settings: GameSettings = SettingsStore.load();
+  public isPaused: boolean = false;
+  private ambientLight: THREE.AmbientLight | null = null;
+  public activeChapterSession: ReturnType<typeof createChapterPuzzleSession> | null = null;
+
   // Callbacks for UI
   public onStateChange?: (stats: GameStats, act: LevelAct) => void;
   public onPromptChange?: (prompt: string | null, targetObject: InteractiveObject | null) => void;
@@ -433,6 +461,7 @@ export class HorrorEngine {
   public onOpenPadlockUI?: () => void;
   public onGrabStarted?: (minigameType: GrabMinigameType) => void;
   public onJumpscare?: () => void;
+  public onPauseToggle?: (paused: boolean) => void;
 
   private currentTargetObject: InteractiveObject | null = null;
   private raycaster: THREE.Raycaster = new THREE.Raycaster();
@@ -459,19 +488,14 @@ export class HorrorEngine {
       return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
     })();
 
-    this.renderer = new THREE.WebGLRenderer({
-      canvas: this.canvas,
-      antialias: !this.isSoftwareGl,
-      powerPreference: 'high-performance',
-    });
-
-    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.1;
-    this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
-    this.renderer.shadowMap.enabled = !this.isSoftwareGl;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    this.renderer.setSize(this.container.clientWidth, this.container.clientHeight);
+    this.renderSystem = new RenderSystem(this.container, this.settings.fov, this.canvas);
+    this.renderer = this.renderSystem.renderer;
+    this.camera = this.renderSystem.camera;
+    if (this.isSoftwareGl) {
+      this.renderSystem.setQuality('low');
+    } else {
+      this.applySettings(this.settings);
+    }
   }
 
   private initPostProcessing() {
@@ -509,19 +533,12 @@ export class HorrorEngine {
     this.scene.environment = this.pmremGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
     this.pmremGenerator.dispose();
 
-    // Camera setup
-    this.camera = new THREE.PerspectiveCamera(
-      70,
-      this.container.clientWidth / this.container.clientHeight,
-      0.1,
-      150
-    );
     // Initial camera position outside Act I front porch for Cinematic Main Menu
     this.camera.position.set(0, 2.2, 21);
 
     // Key & Ambient Lighting Rig
-    const ambientLight = new THREE.AmbientLight(0x181a20, 0.4);
-    this.scene.add(ambientLight);
+    this.ambientLight = new THREE.AmbientLight(0x181a20, 0.4);
+    this.scene.add(this.ambientLight);
 
     const moonLight = new THREE.DirectionalLight(0x28384d, 0.6);
     moonLight.position.set(20, 35, 10);
@@ -555,6 +572,7 @@ export class HorrorEngine {
     this.rainSystem = built.rainSystem;
     this.hazardZones = built.hazardZones;
     this.wallColliders = built.wallColliders;
+    this.collisionSystem.setColliders(this.wallColliders);
     this.doorColliders = built.doorColliders;
     this.porchLantern = built.porchLantern;
     this.crawlspaceZones = built.crawlspaceZones;
@@ -587,11 +605,16 @@ export class HorrorEngine {
 
   // --- Input & Controls Setup ---
   private setupEventListeners() {
+    this.inputSystem.attach(this.canvas);
+    this.inputSystem.setSensitivity(this.settings.sensitivity);
+
     this.canvas.addEventListener('click', () => {
-      if (this.isMenuCameraActive || this.stats.isGrabbed) return;
+      if (this.isMenuCameraActive || this.stats.isGrabbed || this.isPaused) return;
       if (!this.isPointerLocked && this.currentAct !== 'GameOver' && this.currentAct !== 'Victory') {
         this.canvas.requestPointerLock();
         this.soundSynth.activate();
+        const ctx = this.soundSynth.getContext();
+        if (ctx) this.adaptiveAudio.init(ctx);
       }
     });
 
@@ -599,30 +622,10 @@ export class HorrorEngine {
       this.isPointerLocked = document.pointerLockElement === this.canvas;
     });
 
-    document.addEventListener('mousemove', (e) => {
-      if (!this.isPointerLocked || this.isMenuCameraActive) return;
-
-      const sensitivity = 0.0022;
-      this.yaw -= e.movementX * sensitivity;
-
-      // In furniture hiding, clamp pitch & yaw peek relative to furniture exit direction
-      if (this.stats.isHiding) {
-        this.pitch = Math.max(-0.25, Math.min(0.25, this.pitch - e.movementY * sensitivity));
-        this.yaw = Math.max(this.hidingBaseYaw - 0.65, Math.min(this.hidingBaseYaw + 0.65, this.yaw));
-      } else {
-        this.pitch = Math.max(-Math.PI / 2.2, Math.min(Math.PI / 2.2, this.pitch - e.movementY * sensitivity));
-      }
-    });
-
     window.addEventListener('keydown', (e) => {
       if (this.isMenuCameraActive || this.stats.isGrabbed) return;
 
       this.keys[e.code] = true;
-
-      // Key [F] - Toggle Flashlight
-      if (e.code === 'KeyF') {
-        this.toggleFlashlight();
-      }
 
       // Key [L] - Toggle Zippo Lighter (#37)
       if (e.code === 'KeyL') {
@@ -647,11 +650,6 @@ export class HorrorEngine {
       // Key [B] - Barricade Interior Door (#14)
       if (e.code === 'KeyB') {
         this.barricadeDoor();
-      }
-
-      // Key [E] - Interact
-      if (e.code === 'KeyE') {
-        this.handleInteraction(e.shiftKey);
       }
 
       // Key [G] - Stun Flare
@@ -700,9 +698,7 @@ export class HorrorEngine {
     if (!this.container || !this.renderer || !this.camera) return;
     const w = this.container.clientWidth;
     const h = this.container.clientHeight;
-    this.camera.aspect = w / h;
-    this.camera.updateProjectionMatrix();
-    this.renderer.setSize(w, h);
+    this.renderSystem?.resize(w, h);
     if (this.composer) {
       const pixelRatio = this.renderer.getPixelRatio();
       this.composer.setPixelRatio(pixelRatio);
@@ -876,56 +872,14 @@ export class HorrorEngine {
 
   // --- AABB / Cylinder Sliding Collision Resolution ---
   private resolveCollisions(nextPos: THREE.Vector3, currentPos: THREE.Vector3, radius: number = 0.45): THREE.Vector3 {
-    const minY = nextPos.y - 1.5;
-    const maxY = nextPos.y + 0.3;
-    let nextX = nextPos.x;
-    let nextZ = nextPos.z;
-    const curX = currentPos.x;
-    const curZ = currentPos.z;
-
-    const allColliders: THREE.Box3[] = [...this.wallColliders];
+    const combined: THREE.Box3[] = [...this.wallColliders];
     for (const box of this.doorColliders.values()) {
-      allColliders.push(box);
+      combined.push(box);
     }
-
-    // Resolve X axis independently
-    for (const box of allColliders) {
-      if (box.min.y <= maxY && box.max.y >= minY) {
-        if (
-          box.min.x - radius < nextX && nextX < box.max.x + radius &&
-          box.min.z - radius < curZ && curZ < box.max.z + radius
-        ) {
-          if (curX <= box.min.x) {
-            nextX = Math.min(nextX, box.min.x - radius);
-          } else if (curX >= box.max.x) {
-            nextX = Math.max(nextX, box.max.x + radius);
-          } else {
-            nextX = curX;
-          }
-        }
-      }
-    }
-
-    // Resolve Z axis independently with updated X
-    for (const box of allColliders) {
-      if (box.min.y <= maxY && box.max.y >= minY) {
-        if (
-          box.min.x - radius < nextX && nextX < box.max.x + radius &&
-          box.min.z - radius < nextZ && nextZ < box.max.z + radius
-        ) {
-          if (curZ <= box.min.z) {
-            nextZ = Math.min(nextZ, box.min.z - radius);
-          } else if (curZ >= box.max.z) {
-            nextZ = Math.max(nextZ, box.max.z + radius);
-          } else {
-            nextZ = curZ;
-          }
-        }
-      }
-    }
-
-    nextPos.x = nextX;
-    nextPos.z = nextZ;
+    this.collisionSystem.setColliders(combined);
+    const resolved = this.collisionSystem.resolveMovement(currentPos, nextPos, radius);
+    nextPos.x = resolved.x;
+    nextPos.z = resolved.z;
     return nextPos;
   }
 
@@ -1055,6 +1009,7 @@ export class HorrorEngine {
     } else if (obj.type === 'SteamValve') {
       // Feature #8: Boiler steam valve
       this.stats.steamValveShut = true;
+      this.activeChapterSession?.puzzles.completeStep(obj.id);
       const jet = obj.extraData?.steamJetMesh as THREE.Object3D;
       if (jet) this.scene.remove(jet);
       this.soundSynth.playBreakerClunk();
@@ -1198,6 +1153,18 @@ export class HorrorEngine {
         if (obj.extraData?.isCorroded) {
           this.stats.corrodedFuseInstalled = true;
           this.corrodedFuseTimer = 60.0;
+          this.activeChapterSession?.puzzles.completeStep(obj.id);
+          if (this.activeChapterSession?.manifest.hasMidChapterSetPiece) {
+            this.triggerLightningFlash();
+            this.soundSynth.playStalkerScreech();
+            this.stalker.notifyNoise(obj.position, 45, this.camera.position);
+            if (this.onPromptChange) {
+              this.onPromptChange(
+                `SET PIECE: ${this.activeChapterSession.manifest.setPieceLabel ?? 'Breaker Surge!'}`,
+                null
+              );
+            }
+          }
         }
         this.scene.remove(obj.mesh);
         this.interactiveObjects = this.interactiveObjects.filter((o) => o.id !== obj.id);
@@ -1222,6 +1189,7 @@ export class HorrorEngine {
         this.soundSynth.playFlashlightClick(true);
       } else if (itemType === 'ShedKey') {
         this.stats.hasShedKey = true;
+        this.activeChapterSession?.puzzles.completeStep(obj.id);
         this.scene.remove(obj.mesh);
         this.interactiveObjects = this.interactiveObjects.filter((o) => o.id !== obj.id);
         this.soundSynth.playFlashlightClick(false);
@@ -1273,6 +1241,7 @@ export class HorrorEngine {
     } else if (obj.type === 'Fusebox') {
       if (this.stats.fusesCollected >= this.stats.fusesRequired && !this.stats.isGeneratorRestored) {
         this.stats.isGeneratorRestored = true;
+        this.activeChapterSession?.puzzles.completeStep(obj.id);
         this.soundSynth.playBreakerClunk();
         const boxLight = obj.extraData?.light as THREE.PointLight;
         if (boxLight) boxLight.color.setHex(0x22c55e);
@@ -1282,6 +1251,7 @@ export class HorrorEngine {
       if (this.onOpenPadlockUI) this.onOpenPadlockUI();
     } else if (obj.type === 'RitualSeal') {
       this.stats.sealsBroken++;
+      this.activeChapterSession?.puzzles.completeStep(obj.id);
       this.scene.remove(obj.mesh);
       this.interactiveObjects = this.interactiveObjects.filter((o) => o.id !== obj.id);
       this.soundSynth.playBreakerClunk();
@@ -1297,6 +1267,7 @@ export class HorrorEngine {
     } else if (obj.type === 'ActTransition') {
       const targetAct = obj.extraData?.targetAct as LevelAct | undefined;
       if (targetAct === 'Act3_AbyssalMine') {
+        this.activeChapterSession?.puzzles.completeStep('crypt_descent_gate');
         this.startAct3();
       }
     } else if (obj.type === 'MineRelay') {
@@ -1362,6 +1333,7 @@ export class HorrorEngine {
 
     if (enteredCode === this.stats.padlockCode) {
       this.stats.isPadlockUnlocked = true;
+      this.activeChapterSession?.puzzles.completeStep('padlock_cellar', enteredCode);
       this.soundSynth.playBreakerClunk();
       const padlockObj = this.interactiveObjects.find((o) => o.id === 'padlock_cellar');
       if (padlockObj) {
@@ -1376,19 +1348,100 @@ export class HorrorEngine {
     }
   }
 
+  public applySettings(next: GameSettings): void {
+    this.settings = next;
+    SettingsStore.save(next);
+    this.inputSystem.setSensitivity(next.sensitivity);
+    this.soundSynth.setMasterVolume(next.volume);
+    this.adaptiveAudio.setMasterVolume(next.volume);
+    this.targetFov = next.fov;
+    this.renderSystem?.setFov(next.fov);
+    this.renderSystem?.setQuality(next.quality);
+  }
+
+  public setPaused(paused: boolean): void {
+    this.isPaused = paused;
+    if (paused && document.pointerLockElement) {
+      document.exitPointerLock();
+    }
+    this.onPauseToggle?.(paused);
+  }
+
+  public setVirtualKey(code: string, pressed: boolean): void {
+    this.keys[code] = pressed;
+    this.inputSystem.setVirtualKey(code, pressed);
+  }
+
+  public addLookDelta(dx: number, dy: number): void {
+    const sens = this.inputSystem.getSensitivity();
+    this.yaw -= dx * sens;
+    this.pitch = Math.max(-Math.PI / 2.2, Math.min(Math.PI / 2.2, this.pitch - dy * sens));
+  }
+
+  public saveCheckpoint(): boolean {
+    return CheckpointSystem.save({
+      act: this.currentAct,
+      position: {
+        x: this.camera.position.x,
+        y: this.camera.position.y,
+        z: this.camera.position.z,
+      },
+      health: this.stats.health,
+      sanity: this.stats.sanity,
+      battery: this.stats.battery,
+      stamina: this.stats.stamina,
+      completedPuzzles: this.activeChapterSession?.puzzles.getCompletedIds() ?? [],
+      collectedItems: [],
+    });
+  }
+
+  public resumeFromCheckpoint(): { resumed: boolean; error?: string } {
+    const res = CheckpointSystem.load();
+    if (!res.data) return { resumed: false, error: res.error };
+    const cp = res.data;
+    if (cp.act === 'Act2_Gothic') this.startAct2();
+    else if (cp.act === 'Act3_AbyssalMine') this.startAct3();
+    else this.startAct1(true);
+    this.camera.position.set(cp.position.x, cp.position.y, cp.position.z);
+    this.stats.health = cp.health;
+    this.stats.sanity = cp.sanity;
+    this.stats.battery = cp.battery;
+    this.stats.stamina = cp.stamina;
+    this.notifyState();
+    return { resumed: true };
+  }
+
+  private applyChapterSession(manifest: typeof CHAPTER_1_MANIFEST) {
+    this.activeChapterSession = createChapterPuzzleSession(manifest);
+    const placements = this.activeChapterSession.placements;
+    for (const obj of this.interactiveObjects) {
+      const anchor = placements[obj.id];
+      if (anchor) {
+        obj.position.set(anchor.x, anchor.y, anchor.z);
+        obj.mesh.position.copy(obj.position);
+        obj.mesh.updateMatrixWorld(true);
+      }
+    }
+    if (this.onPromptChange) {
+      this.onPromptChange(`${manifest.title} — ${manifest.introSubtitle}`, null);
+    }
+  }
+
   public startAct1(isSolo: boolean) {
     this.isMenuCameraActive = false;
     this.stats.isSolo = isSolo;
     this.stats.fusesRequired = isSolo ? 2 : 3;
     this.stats.sealsRequired = isSolo ? 2 : 4;
     this.stats.mineRelaysRequired = isSolo ? 2 : 3;
-    this.stats.maxBattery = this.stats.equippedPerk === 'Eveready' ? 140 : 100;
+    this.stats.maxBattery = this.stats.equippedPerk === 'Eveready' ? 140 : GameConfig.PLAYER.BATTERY_MAX;
     this.stats.runStats.startTime = Date.now();
     this.flashlight.color.setHex(this.stats.isBlueLantern ? 0x48cae4 : 0xffecd1);
     this.currentAct = 'Act1_Appalachian';
     this.camera.position.set(0, 1.7, 14);
     this.yaw = Math.PI;
     this.pitch = 0;
+    this.applyChapterSession(CHAPTER_1_MANIFEST);
+    this.saveCheckpoint();
     this.soundSynth.playThunder();
     this.notifyState();
   }
@@ -1407,6 +1460,8 @@ export class HorrorEngine {
       new THREE.Vector3(6, -5.0, -55),
       new THREE.Vector3(0, -5.0, -70),
     ]);
+    this.applyChapterSession(CHAPTER_2_MANIFEST);
+    this.saveCheckpoint();
     this.ghostManager.clearAll();
     this.soundSynth.playDoorCreak();
     this.notifyState();
@@ -1506,13 +1561,19 @@ export class HorrorEngine {
     const activeGameplay = this.currentAct !== 'Lobby' && !this.isMenuCameraActive;
     const proximityFactor = activeGameplay ? Math.max(0, Math.min(1, (28 - dist) / 25)) : 0;
 
-    let targetGrain = 0.062 + sanityFactor * 0.025 + proximityFactor * 0.028;
-    let targetVignette = 0.35 + sanityFactor * 0.14 + proximityFactor * 0.12;
+    const pp = this.postProcess.compute(
+      this.stats.sanity,
+      this.stats.stressLevel,
+      this.stats.isGrabbed,
+      this.settings.jumpscareIntensity
+    );
+    let targetGrain = pp.grainOpacity + proximityFactor * 0.028;
+    let targetVignette = pp.vignetteStrength + proximityFactor * 0.12;
     let targetJitter = proximityFactor > 0.45 ? (proximityFactor - 0.45) * 0.45 : 0.0;
 
     if (this.stats.isGrabbed) {
-      targetGrain = 0.135;
-      targetVignette = 0.62;
+      targetGrain = Math.max(0.135, pp.grainOpacity);
+      targetVignette = Math.max(0.62, pp.vignetteStrength);
       targetJitter = 0.95;
     }
 
@@ -1647,7 +1708,42 @@ export class HorrorEngine {
   }
 
   private update(dt: number) {
+    const polled = this.inputSystem.poll();
+    if (polled.pausePressed && !this.isMenuCameraActive && this.currentAct !== 'GameOver' && this.currentAct !== 'Victory') {
+      this.setPaused(!this.isPaused);
+    }
+    if (this.isPaused) return;
     if (this.currentAct === 'GameOver' || this.currentAct === 'Victory') return;
+
+    if (!this.isMenuCameraActive && !this.stats.isGrabbed) {
+      if (polled.interactPressed) {
+        this.handleInteraction(polled.sprint);
+      }
+      if (polled.flashlightPressed) {
+        this.toggleFlashlight();
+      }
+      if (Math.abs(polled.lookDeltaX) > 0 || Math.abs(polled.lookDeltaY) > 0) {
+        this.yaw -= polled.lookDeltaX;
+        if (this.stats.isHiding) {
+          this.pitch = Math.max(-0.25, Math.min(0.25, this.pitch - polled.lookDeltaY));
+          this.yaw = Math.max(this.hidingBaseYaw - 0.65, Math.min(this.hidingBaseYaw + 0.65, this.yaw));
+        } else {
+          this.pitch = Math.max(-Math.PI / 2.2, Math.min(Math.PI / 2.2, this.pitch - polled.lookDeltaY));
+        }
+      }
+    }
+
+    if (this.activeChapterSession) {
+      this.atmosphere.update(
+        dt,
+        this.scene,
+        this.ambientLight,
+        [],
+        this.activeChapterSession.manifest.rooms,
+        this.camera.position
+      );
+    }
+    this.adaptiveAudio.updateThreatProximity(dt, this.stats.stalkerDistance, this.stats.sanity);
 
     this.grabImmunityTimer = Math.max(0, this.grabImmunityTimer - dt);
 
@@ -1775,10 +1871,10 @@ export class HorrorEngine {
       _side.set(1, 0, 0).applyAxisAngle(new THREE.Vector3(0, 1, 0), this.yaw);
       _moveDir.set(0, 0, 0);
 
-      if (this.keys['KeyW'] || this.keys['ArrowUp']) _moveDir.add(_forward);
-      if (this.keys['KeyS'] || this.keys['ArrowDown']) _moveDir.sub(_forward);
-      if (this.keys['KeyD'] || this.keys['ArrowRight']) _moveDir.add(_side);
-      if (this.keys['KeyA'] || this.keys['ArrowLeft']) _moveDir.sub(_side);
+      if (polled.forward) _moveDir.add(_forward);
+      if (polled.backward) _moveDir.sub(_forward);
+      if (polled.right) _moveDir.add(_side);
+      if (polled.left) _moveDir.sub(_side);
 
       const isMoving = _moveDir.lengthSq() > 0.001;
       let speed = this.isCrouching ? 1.8 : 3.6;
@@ -1791,13 +1887,32 @@ export class HorrorEngine {
       if (isMoving) {
         _moveDir.normalize();
 
-        // Sprint & Stamina
+        // Sprint, Stamina & Noise via UpdateSystem
+        const sysUpdate = this.updateSystem.updatePlayer({
+          dt,
+          input: {
+            ...polled,
+            sprint: this.isSprinting || polled.sprint,
+            crouch: this.isCrouching || polled.crouch,
+          },
+          position: this.camera.position,
+          yaw: this.yaw,
+          stamina: this.stats.stamina,
+          sanity: this.stats.sanity,
+          battery: this.stats.battery,
+          flashlightOn: this.stats.isFlashlightOn,
+          isHiding: this.stats.isHiding,
+          isInLitArea: false,
+          nearestEnemyDistance: this.stats.stalkerDistance,
+          exhaustionTimer: 0,
+          collision: this.collisionSystem,
+        });
         if (this.isSprinting && !this.isCrouching && !this.stats.inCrawlspace && this.stats.stamina > 10) {
-          speed = 6.2;
-          this.stats.stamina = Math.max(0, this.stats.stamina - 24 * dt);
-          this.stalker.notifyNoise(this.camera.position, 22, this.camera.position);
+          speed = GameConfig.PLAYER.SPRINT_WALK_SPEED;
+          this.stats.stamina = sysUpdate.stamina;
+          this.stalker.notifyNoise(this.camera.position, GameConfig.NOISE.SPRINT_RADIUS + 8, this.camera.position);
         } else {
-          this.stats.stamina = Math.min(100, this.stats.stamina + 14 * dt);
+          this.stats.stamina = sysUpdate.stamina;
         }
 
         // Apply AABB Sliding Collision Resolution against walls, furniture & closed doors
@@ -2076,13 +2191,17 @@ export class HorrorEngine {
         _camUp.z
       );
 
+      const chapterNum: 1 | 2 | 3 =
+        this.currentAct === 'Act2_Gothic' ? 2 : this.currentAct === 'Act3_AbyssalMine' ? 3 : 1;
       this.stalker.update(
         dt,
         this.camera.position,
         this.stats.isHiding,
         this.stats.isFlashlightOn,
         _rayDir,
-        () => this.handlePlayerCaught()
+        () => this.handlePlayerCaught(),
+        chapterNum,
+        this.stats.isHoldingBreath
       );
     }
 
@@ -2405,6 +2524,8 @@ export class HorrorEngine {
     cancelAnimationFrame(this.animationFrameId);
     if (this.softwareTimerId) clearTimeout(this.softwareTimerId);
     window.removeEventListener('resize', this.onResize);
+    this.inputSystem.detach();
+    this.renderSystem?.dispose();
     this.ghostManager?.dispose();
     this.soundSynth.dispose();
     if (this.filmGrainPass) this.filmGrainPass.dispose();

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { LevelAct } from '../systems/GameState';
+import { GameConfig } from '../config/GameConfig';
 
 // Reusable scratchpads (Zero-GC in animation loop)
 const _camForward = new THREE.Vector3();
@@ -98,11 +99,12 @@ export class GhostHallucinationManager {
       return { spawnedPan: null, vanishedOnApproachPan: null, activeCount: 0 };
     }
 
-    // Combined hallucination drive from stress & low flashlight battery
+    // Combined hallucination drive from stress & low flashlight battery (scaled by GameConfig.GHOST)
     const lowBatteryDrive = Math.max(0, (0.35 - batteryRatio) / 0.35);
     const darkDrive = !isFlashlightOn ? 0.28 : 0;
+    const aggroBoost = stressLevel * 100 >= (100 - GameConfig.GHOST.LowSanityAggroThreshold) ? 0.2 : 0;
     const combinedDrive = THREE.MathUtils.clamp(
-      stressLevel * 0.72 + lowBatteryDrive * 0.62 + darkDrive * 0.3,
+      stressLevel * 0.72 + lowBatteryDrive * 0.62 + darkDrive * 0.3 + aggroBoost,
       0,
       1
     );

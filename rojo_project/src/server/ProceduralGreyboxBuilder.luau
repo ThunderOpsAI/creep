@@ -22,7 +22,6 @@ local Workspace = game:GetService("Workspace")
 
 local GameConfig = require(game:GetService("ReplicatedStorage"):WaitForChild("Shared"):WaitForChild("GameConfig") :: ModuleScript)
 local Net = require(game:GetService("ReplicatedStorage"):WaitForChild("Shared"):WaitForChild("Net") :: ModuleScript)
-local StalkerAI = require(script.Parent.StalkerAI)
 
 local ProceduralGreyboxBuilder = {}
 
@@ -49,6 +48,25 @@ local function createPart(
     part.CastShadow = true
     part.Parent = parent
     return part
+end
+
+local function addPrompt(
+    parent: Instance,
+    actionText: string,
+    objectText: string,
+    interactionType: string,
+    distance: number?
+): ProximityPrompt
+    local prompt = Instance.new("ProximityPrompt")
+    prompt.ActionText = actionText
+    prompt.ObjectText = objectText
+    prompt.KeyboardKeyCode = Enum.KeyCode.E
+    prompt.HoldDuration = 0
+    prompt.MaxActivationDistance = distance or 10
+    prompt.RequiresLineOfSight = false
+    prompt:SetAttribute("InteractionType", interactionType)
+    prompt.Parent = parent
+    return prompt
 end
 
 -- ==================== 1. SAFE HOUSE BUNKER LOBBY ====================
@@ -216,6 +234,17 @@ function ProceduralGreyboxBuilder.BuildAct1(): Model
     frontDoor:SetAttribute("IsLocked", false)
     frontDoor:SetAttribute("IsOpen", false)
     CollectionService:AddTag(frontDoor, GameConfig.TAGS.Door)
+    addPrompt(frontDoor, "Open / Close", "Front Door", "Door", 10)
+    frontDoor.Touched:Connect(function(hit)
+        if frontDoor:GetAttribute("IsLocked") ~= true and frontDoor:GetAttribute("IsOpen") ~= true then
+            local char = hit.Parent
+            if char and Players:GetPlayerFromCharacter(char) then
+                frontDoor:SetAttribute("IsOpen", true)
+                frontDoor.CanCollide = false
+                frontDoor.Transparency = 0.65
+            end
+        end
+    end)
 
     -- ---------------- ROOM 1: ENTRANCE FOYER (Z: -35 to -20) ----------------
     -- Partition between Foyer and Grand Hallway at Z = -20 with Framed Archway
@@ -281,6 +310,7 @@ function ProceduralGreyboxBuilder.BuildAct1(): Model
                     lastGlassNoise = os.clock()
                     local root = char:FindFirstChild("HumanoidRootPart") :: BasePart?
                     if root then
+                        local StalkerAI = require(script.Parent.StalkerAI)
                         StalkerAI.OnNoiseDetected(root.Position, 28, player, "GlassHazard")
                     end
                 end
@@ -326,6 +356,7 @@ function ProceduralGreyboxBuilder.BuildAct1(): Model
                     lastChainNoise = os.clock()
                     local root = char:FindFirstChild("HumanoidRootPart") :: BasePart?
                     if root then
+                        local StalkerAI = require(script.Parent.StalkerAI)
                         StalkerAI.OnNoiseDetected(root.Position, 24, player, "ChainHazard")
                     end
                 end
@@ -362,6 +393,7 @@ function ProceduralGreyboxBuilder.BuildAct1(): Model
     fusebox:SetAttribute("FusesInstalled", 0)
     fusebox:SetAttribute("IsPowered", false)
     CollectionService:AddTag(fusebox, GameConfig.TAGS.Fusebox)
+    addPrompt(fusebox, "Install Fuses", "Breaker Box", "Fusebox", 10)
 
     local fuseboxBulb = createPart("FuseboxStatusLight", Vector3.new(0.6, 0.6, 0.6), CFrame.new(origin + Vector3.new(-15, 8.2, 33.2)), Color3.fromRGB(255, 30, 30), Enum.Material.Neon, act1Model, false)
     local fbLight = Instance.new("PointLight")
@@ -375,9 +407,11 @@ function ProceduralGreyboxBuilder.BuildAct1(): Model
     cellarDoor:SetAttribute("IsLocked", true)
     cellarDoor:SetAttribute("IsOpen", false)
     CollectionService:AddTag(cellarDoor, GameConfig.TAGS.Door)
+    addPrompt(cellarDoor, "Open Cellar", "Cellar Door", "Door", 10)
 
     local padlock = createPart("CellarPadlock", Vector3.new(1.2, 1.6, 0.8), CFrame.new(origin + Vector3.new(1.5, 6, 33.8)), Color3.fromRGB(160, 140, 50), Enum.Material.Metal, act1Model)
     CollectionService:AddTag(padlock, GameConfig.TAGS.Padlock)
+    addPrompt(padlock, "Enter Code", "Padlock", "Padlock", 10)
 
     -- Monster Patrol Waypoints (Navigating through real framed doorways)
     local patrolWaypoints = {
@@ -576,6 +610,7 @@ function ProceduralGreyboxBuilder.CreateWardrobe(name: string, cframe: CFrame, p
     frame:SetAttribute("IsOccupied", false)
     frame:SetAttribute("OccupantUserId", 0)
     CollectionService:AddTag(frame, GameConfig.TAGS.HidingSpot)
+    addPrompt(frame, "Hide", "Wardrobe", "HidingSpot", 9)
     model.Parent = parent
     return model
 end
@@ -584,6 +619,7 @@ function ProceduralGreyboxBuilder.CreateLoreNote(name: string, cframe: CFrame, t
     local note = createPart(name, Vector3.new(1.5, 0.1, 1.8), cframe, Color3.fromRGB(235, 225, 200), Enum.Material.SmoothPlastic, parent)
     note:SetAttribute("NoteText", text)
     CollectionService:AddTag(note, GameConfig.TAGS.LoreNote)
+    addPrompt(note, "Read", "Lore Note", "LoreNote", 9)
     return note
 end
 
@@ -591,6 +627,7 @@ function ProceduralGreyboxBuilder.CreateFusePickup(name: string, cframe: CFrame,
     local fuse = createPart(name, Vector3.new(0.8, 1.8, 0.8), cframe, Color3.fromRGB(70, 120, 190), Enum.Material.Glass, parent, false)
     fuse:SetAttribute("ItemType", "Fuse")
     CollectionService:AddTag(fuse, GameConfig.TAGS.FuseItem)
+    addPrompt(fuse, "Pick Up", "Fuse", "ItemPickup", 9)
     return fuse
 end
 
@@ -598,6 +635,7 @@ function ProceduralGreyboxBuilder.CreateBatteryPickup(name: string, cframe: CFra
     local bat = createPart(name, Vector3.new(0.7, 1.4, 0.7), cframe, Color3.fromRGB(220, 160, 40), Enum.Material.Metal, parent, false)
     bat:SetAttribute("ItemType", "Battery")
     CollectionService:AddTag(bat, GameConfig.TAGS.BatteryItem)
+    addPrompt(bat, "Pick Up", "Battery", "ItemPickup", 9)
     return bat
 end
 
@@ -605,6 +643,7 @@ function ProceduralGreyboxBuilder.CreateDefensePickup(name: string, cframe: CFra
     local item = createPart(name, Vector3.new(1.0, 2.0, 1.0), cframe, Color3.fromRGB(220, 80, 50), Enum.Material.Neon, parent, false)
     item:SetAttribute("DefenseType", defenseType)
     CollectionService:AddTag(item, GameConfig.TAGS.DefenseItem)
+    addPrompt(item, "Pick Up", defenseType, "ItemPickup", 9)
     return item
 end
 
@@ -612,6 +651,7 @@ function ProceduralGreyboxBuilder.CreateRitualSeal(name: string, cframe: CFrame,
     local seal = createPart(name, Vector3.new(3, 3, 0.5), cframe, Color3.fromRGB(180, 40, 40), Enum.Material.Neon, parent)
     seal:SetAttribute("IsBroken", false)
     CollectionService:AddTag(seal, GameConfig.TAGS.RitualSeal)
+    addPrompt(seal, "Break Seal", "Ritual Seal", "RitualSeal", 10)
     return seal
 end
 

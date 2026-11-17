@@ -12,6 +12,7 @@
 ]]
 
 local Players = game:GetService("Players")
+local ProximityPromptService = game:GetService("ProximityPromptService")
 local Workspace = game:GetService("Workspace")
 
 local Types = require(game:GetService("ReplicatedStorage"):WaitForChild("Shared"):WaitForChild("Types") :: ModuleScript)
@@ -45,6 +46,29 @@ function PuzzleService.Init()
             local pos = if ventTarget:IsA("BasePart") then ventTarget.Position else ventTarget:GetPivot().Position
             StalkerAI.OnNoiseDetected(pos, 32, player, "VentKick")
             print(string.format("[PuzzleService] %s KICKED open crawl space vent grate at %s", player.Name, tostring(pos)))
+        end
+    end)
+
+    ProximityPromptService.PromptTriggered:Connect(function(prompt, player)
+        local target = prompt.Parent
+        local interactionType = prompt:GetAttribute("InteractionType")
+        if not target or typeof(interactionType) ~= "string" then
+            return
+        end
+        if interactionType == "ItemPickup" then
+            local InventoryServer = require(script.Parent.InventoryServer)
+            InventoryServer.HandleInteraction(player, {
+                TargetInstance = target,
+                InteractionType = "ItemPickup",
+            })
+        elseif interactionType == "HidingSpot" then
+            local HidingSystem = require(script.Parent.HidingSystem)
+            HidingSystem.EnterHiding(player, target)
+        else
+            PuzzleService.HandleInteraction(player, {
+                TargetInstance = target,
+                InteractionType = interactionType :: any,
+            })
         end
     end)
 end

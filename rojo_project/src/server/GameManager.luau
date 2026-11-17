@@ -98,51 +98,81 @@ function GameManager.Init()
         noteAttic:SetAttribute("NoteText", string.gsub(text, "%[CODE_P2%]", p2))
     end
 
-    -- Hook up Pod Touch detection
+    -- Hook up Pod Proximity + Touch detection
     local coopPod = lobby:FindFirstChild("CoopQueuePod") :: BasePart?
     local soloPod = lobby:FindFirstChild("SoloQueuePod") :: BasePart?
 
     if coopPod then
-        coopPod.Touched:Connect(function(hit)
-            local character = hit.Parent
-            if not character then return end
-            local player = Players:GetPlayerFromCharacter(character)
-            if player and not coopQueue[player] and currentSession.Act == "Lobby" then
+        local coopPrompt = Instance.new("ProximityPrompt")
+        coopPrompt.ActionText = "Enter Co-op"
+        coopPrompt.ObjectText = "Co-op Queue Pod"
+        coopPrompt.KeyboardKeyCode = Enum.KeyCode.E
+        coopPrompt.MaxActivationDistance = 12
+        coopPrompt.RequiresLineOfSight = false
+        coopPrompt.Parent = coopPod
+        coopPrompt.Triggered:Connect(function(player)
+            if currentSession.Act == "Lobby" and not coopQueue[player] then
                 coopQueue[player] = true
-                GameManager.OnQueueUpdated("Coop")
-            end
-        end)
-        coopPod.TouchEnded:Connect(function(hit)
-            local character = hit.Parent
-            if not character then return end
-            local player = Players:GetPlayerFromCharacter(character)
-            if player and coopQueue[player] and currentSession.Act == "Lobby" then
-                coopQueue[player] = nil
                 GameManager.OnQueueUpdated("Coop")
             end
         end)
     end
 
     if soloPod then
-        soloPod.Touched:Connect(function(hit)
-            local character = hit.Parent
-            if not character then return end
-            local player = Players:GetPlayerFromCharacter(character)
-            if player and not soloQueue[player] and currentSession.Act == "Lobby" then
+        local soloPrompt = Instance.new("ProximityPrompt")
+        soloPrompt.ActionText = "Enter Solo"
+        soloPrompt.ObjectText = "Solo Queue Pod"
+        soloPrompt.KeyboardKeyCode = Enum.KeyCode.E
+        soloPrompt.MaxActivationDistance = 12
+        soloPrompt.RequiresLineOfSight = false
+        soloPrompt.Parent = soloPod
+        soloPrompt.Triggered:Connect(function(player)
+            if currentSession.Act == "Lobby" and not soloQueue[player] then
                 soloQueue[player] = true
                 GameManager.OnQueueUpdated("Solo")
             end
         end)
-        soloPod.TouchEnded:Connect(function(hit)
-            local character = hit.Parent
-            if not character then return end
-            local player = Players:GetPlayerFromCharacter(character)
-            if player and soloQueue[player] and currentSession.Act == "Lobby" then
-                soloQueue[player] = nil
-                GameManager.OnQueueUpdated("Solo")
-            end
-        end)
     end
+
+    -- Reliable spatial pod zone check in Heartbeat (replaces flaky Touched/TouchEnded)
+    local podCheckAccum = 0
+    RunService.Heartbeat:Connect(function(dt)
+        if currentSession.Act ~= "Lobby" then
+            return
+        end
+        podCheckAccum += dt
+        if podCheckAccum < 0.2 then
+            return
+        end
+        podCheckAccum = 0
+
+        for _, player in ipairs(Players:GetPlayers()) do
+            local char = player.Character
+            local hrp = if char then char:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
+            if hrp then
+                if coopPod then
+                    local inCoop = (hrp.Position - coopPod.Position).Magnitude <= 8.0
+                    if inCoop and not coopQueue[player] then
+                        coopQueue[player] = true
+                        GameManager.OnQueueUpdated("Coop")
+                    elseif not inCoop and coopQueue[player] and not isCountdownActive then
+                        coopQueue[player] = nil
+                        GameManager.OnQueueUpdated("Coop")
+                    end
+                end
+                if soloPod then
+                    local inSolo = (hrp.Position - soloPod.Position).Magnitude <= 6.5
+                    if inSolo and not soloQueue[player] then
+                        soloQueue[player] = true
+                        GameManager.OnQueueUpdated("Solo")
+                    elseif not inSolo and soloQueue[player] and not isCountdownActive then
+                        soloQueue[player] = nil
+                        GameManager.OnQueueUpdated("Solo")
+                    end
+                end
+            end
+        end
+    end)
 
     -- Player joined setup
     Players.PlayerAdded:Connect(function(player)

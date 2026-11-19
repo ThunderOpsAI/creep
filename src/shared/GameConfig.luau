@@ -315,6 +315,23 @@ GameConfig.LIGHTING = {
             TintColor = Color3.fromRGB(180, 195, 230), -- Cold gothic moonlight tint
         },
     },
+    Act3_AbyssalMine = {
+        ClockTime = 0.0,
+        Brightness = 0.02,
+        Ambient = Color3.fromRGB(10, 8, 8),
+        OutdoorAmbient = Color3.fromRGB(5, 4, 4),
+        FogColor = Color3.fromRGB(8, 6, 6),
+        FogStart = 4,
+        FogEnd = 48,
+        AtmosphereDensity = 0.72,
+        AtmosphereColor = Color3.fromRGB(20, 14, 12),
+        ColorCorrection = {
+            Brightness = -0.1,
+            Contrast = 0.38,
+            Saturation = -0.45,
+            TintColor = Color3.fromRGB(220, 170, 140), -- Abyssal rust-lantern tint
+        },
+    },
 }
 
 -- CollectionService Tag Registry
@@ -347,6 +364,8 @@ GameConfig.TAGS = {
     KeyPickup = "KeyPickup",
     ToolPickup = "ToolPickup",
     MedicinePickup = "MedicinePickup",
+    EscapeAltar = "EscapeAltar",
+    MineGenerator = "MineGenerator",
 }
 
 return GameConfig

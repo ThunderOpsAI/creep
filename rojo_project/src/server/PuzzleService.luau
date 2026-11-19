@@ -180,6 +180,13 @@ function PuzzleService.HandleInteraction(player: Player, payload: Types.Interact
     elseif payload.InteractionType == "SteamValve" then
         local isClosed = not (target:GetAttribute("IsClosed") == true)
         target:SetAttribute("IsClosed", isClosed)
+        local steamName = target:GetAttribute("SteamTarget")
+        if typeof(steamName) == "string" and target.Parent then
+            local steamPart = target.Parent:FindFirstChild(steamName)
+            if steamPart and steamPart:IsA("BasePart") then
+                steamPart.Transparency = if isClosed then 1 else 0.72
+            end
+        end
         print(string.format("[PuzzleService] Basement boiler steam valve set closed: %s", tostring(isClosed)))
 
     -- Drop Chute escape (#10)
@@ -224,7 +231,17 @@ function PuzzleService.HandleInteraction(player: Player, payload: Types.Interact
     elseif payload.InteractionType == "Drawer" then
         if target:GetAttribute("IsSearched") ~= true then
             target:SetAttribute("IsSearched", true)
-            print(string.format("[PuzzleService] %s searched drawer", player.Name))
+            local lootType = target:GetAttribute("LootType") or "Battery"
+            local stats = session.Players[player.UserId]
+            if stats then
+                if lootType == "Battery" then
+                    stats.Battery = math.min(stats.MaxBattery, stats.Battery + GameConfig.PLAYER.BATTERY_RELOAD_AMOUNT)
+                    Net.FireClient(player, "BatteryUpdated", stats.Battery)
+                else
+                    stats.Health = math.min(stats.MaxHealth, stats.Health + 35)
+                end
+            end
+            print(string.format("[PuzzleService] %s searched drawer and found %s!", player.Name, tostring(lootType)))
         end
 
     -- Bone Chime disarm / trap (#38)
@@ -232,6 +249,9 @@ function PuzzleService.HandleInteraction(player: Player, payload: Types.Interact
         local isDisarmed = target:GetAttribute("IsDisarmed") == true
         if not isDisarmed then
             target:SetAttribute("IsDisarmed", true)
+            if target:IsA("BasePart") then
+                target.Transparency = 0.85
+            end
             print(string.format("[PuzzleService] %s carefully cut bone chime tripwire", player.Name))
         end
 
@@ -239,16 +259,99 @@ function PuzzleService.HandleInteraction(player: Player, payload: Types.Interact
     elseif payload.InteractionType == "HeavyGateLever" then
         target:SetAttribute("IsActivated", true)
         session.IsGateUnlocked = true
+        local crypt = Workspace:FindFirstChild("Act2_GothicCrypt")
+        if crypt then
+            local gate = crypt:FindFirstChild("GothicIronGate") :: BasePart?
+            if gate then
+                gate.CanCollide = false
+                gate.Transparency = 0.5
+            end
+        end
         Net.FireAllClients("GameStateSync", session)
         print("[PuzzleService] Heavy catacombs gate lever pulled!")
 
     -- Perk Workbench (#46)
     elseif payload.InteractionType == "PerkWorkbench" then
-        print(string.format("[PuzzleService] %s accessed survival perk workbench", player.Name))
+        local perks: { Types.SurvivalPerk } = { "TunnelRat", "GreasedHinges", "Eveready", "IronNerves" }
+        local stats = session.Players[player.UserId]
+        if stats then
+            local currentIdx = 0
+            for i, perkName in ipairs(perks) do
+                if stats.EquippedPerk == perkName then
+                    currentIdx = i
+                    break
+                end
+            end
+            local nextPerk = perks[(currentIdx % #perks) + 1]
+            stats.EquippedPerk = nextPerk
+            Net.FireClient(player, "ShowLoreNote", "WORKBENCH PERK EQUIPPED: " .. nextPerk .. "\n\nActive survival trait updated for this run.")
+            Net.FireAllClients("GameStateSync", session)
+            print(string.format("[PuzzleService] %s equipped survival perk: %s", player.Name, nextPerk))
+        end
 
     -- VHS Tape Deck (#45)
     elseif payload.InteractionType == "VHSTapeDeck" then
+        local transcript = "1974 ARCHIVE TAPE #04 - BLACKWOOD ESTATE\n\n[STATIC] ...the thing in the crawlspace listens for running feet. Cut the boiler steam, restore the breaker fuses, and read the Bible digits. If the pale wraith appears, blind it with your beam or camera flash [Q]."
+        Net.FireClient(player, "ShowLoreNote", transcript)
         print(string.format("[PuzzleService] %s loaded recovered 1974 audio log tape", player.Name))
+
+    -- Lore Note Inspection
+    elseif payload.InteractionType == "LoreNote" then
+        local noteText = target:GetAttribute("NoteText")
+        if typeof(noteText) == "string" and #noteText > 0 then
+            Net.FireClient(player, "ShowLoreNote", noteText)
+        end
+
+    -- Cellar Padlock Keypad Modal Trigger
+    elseif payload.InteractionType == "Padlock" then
+        if session.IsPadlockUnlocked then
+            Net.FireClient(player, "ShowLoreNote", "The heavy brass padlock is already unlocked. Open the Cellar Door to descend.")
+        else
+            Net.FireClient(player, "OpenPadlockUI", session.IsGeneratorRestored)
+        end
+
+    -- Act III Mine Generator Fuel/Charge Node
+    elseif payload.InteractionType == "MineGenerator" then
+        if target:GetAttribute("IsCharged") ~= true then
+            target:SetAttribute("IsCharged", true)
+            if target:IsA("BasePart") then
+                target.Color = Color3.fromRGB(70, 210, 120)
+            end
+            session.MineGeneratorsCharged = (session.MineGeneratorsCharged or 0) + 1
+            if player.Character and player.Character:FindFirstChild("HumanoidRootPart") then
+                local root = player.Character.HumanoidRootPart :: BasePart
+                StalkerAI.OnNoiseDetected(root.Position, 34, player, "BreakerToggle")
+            end
+            Net.FireAllClients("GameStateSync", session)
+            print(string.format("[PuzzleService] Mine Generator charged (%d/%d)", session.MineGeneratorsCharged or 0, session.MineGeneratorsRequired or 3))
+        end
+
+    -- Escape Altar (Act II -> Act III, and Act III -> Victory)
+    elseif payload.InteractionType == "EscapeAltar" then
+        if session.Act == "Act2_Gothic" then
+            if session.IsGateUnlocked then
+                print("[PuzzleService] Descending from Gothic Crypt into Act III: The Abyssal Mine!")
+                GameManager.TransitionToAct("Act3_AbyssalMine")
+                local act3Spawn = Vector3.new(0, -96, 695)
+                for _, p in ipairs(Players:GetPlayers()) do
+                    local char = p.Character
+                    if char and char:FindFirstChild("HumanoidRootPart") then
+                        (char.HumanoidRootPart :: BasePart).CFrame = CFrame.new(act3Spawn)
+                    end
+                end
+            else
+                Net.FireClient(player, "ShowLoreNote", "The Crypt Descent Altar is sealed. Shatter the Ritual Seals or pull the Heavy Gate Lever first.")
+            end
+        elseif session.Act == "Act3_AbyssalMine" then
+            local charged = session.MineGeneratorsCharged or 0
+            local required = session.MineGeneratorsRequired or 3
+            if charged >= required then
+                print("[PuzzleService] EXTRACTION ELEVATOR ACTIVATED! VICTORY!")
+                GameManager.TransitionToAct("Victory")
+            else
+                Net.FireClient(player, "ShowLoreNote", string.format("The Extraction Elevator lacks power. Charge all Mine Generators first (%d/%d).", charged, required))
+            end
+        end
     end
 end
 
@@ -257,6 +360,7 @@ function PuzzleService.ValidatePadlockCode(player: Player, code: string): boolea
 
     if not session.IsGeneratorRestored then
         print("[PuzzleService] Cannot unlock cellar door: Power not restored at fusebox!")
+        Net.FireClient(player, "PadlockResult", false, "Restore Fusebox Power first!")
         return false
     end
 
@@ -273,10 +377,12 @@ function PuzzleService.ValidatePadlockCode(player: Player, code: string): boolea
             end
         end
 
+        Net.FireClient(player, "PadlockResult", true, "UNLOCKED")
         Net.FireAllClients("GameStateSync", session)
         return true
     else
         print(string.format("[PuzzleService] Invalid padlock code '%s' entered by %s", code, player.Name))
+        Net.FireClient(player, "PadlockResult", false, "INVALID CODE")
         -- Failed lock rattle creates noise alert for Stalker
         if player.Character and player.Character:FindFirstChild("HumanoidRootPart") then
             local root = player.Character.HumanoidRootPart :: BasePart

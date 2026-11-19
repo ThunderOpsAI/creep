@@ -13,7 +13,7 @@
     - Network payloads and CollectionService interaction tags
 ]]
 
-export type LevelAct = "Lobby" | "Act1_Appalachian" | "Act2_Gothic"
+export type LevelAct = "Lobby" | "Act1_Appalachian" | "Act2_Gothic" | "Act3_AbyssalMine" | "Victory"
 
 export type PlayerMode = "Solo" | "Coop"
 
@@ -162,6 +162,8 @@ export type GameState = {
     SealsBroken: number,
     SealsRequired: number,
     IsGateUnlocked: boolean,
+    MineGeneratorsCharged: number?,
+    MineGeneratorsRequired: number?,
     SoloChallenges: { [LoneSurvivorChallengeId]: LoneSurvivorChallenge },
     Stats: {
         TotalDamageTaken: number,
@@ -204,6 +206,8 @@ export type InteractionType =
     | "PerkWorkbench"
     | "VHSTapeDeck"
     | "HeavyGateLever"
+    | "EscapeAltar"
+    | "MineGenerator"
 
 export type InteractionPayload = {
     TargetInstance: Instance,

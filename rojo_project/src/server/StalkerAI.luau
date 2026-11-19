@@ -34,6 +34,17 @@ local StalkerAI = {}
 local monsterModel: Model?
 local humanoid: Humanoid?
 local rootPart: BasePart?
+local ghostModel: Model?
+local ghostRoot: BasePart?
+local ghostAlertPosition: Vector3? = nil
+local ghostBanishedUntil: number = 0
+local ghostDrainCooldown: { [number]: number } = {}
+
+local ACT_MONSTER_SPAWNS: { [string]: Vector3 } = {
+    Act1_Appalachian = Vector3.new(0, 5, 226),
+    Act2_Gothic = Vector3.new(0, -45, 450),
+    Act3_AbyssalMine = Vector3.new(0, -95, 750),
+}
 
 local currentState: Types.MonsterState = "Patrol"
 local targetPlayer: Player? = nil
@@ -71,6 +82,22 @@ function StalkerAI.Init()
         StalkerAI.OnNoiseDetected(noisePos, radius, player, reason)
     end)
 
+    -- Camera Flash [Q] banishes Ghost Wraith & stuns nearby Stalker
+    local cameraFlashEvent = Net.ServerGetEvent("CameraFlash")
+    cameraFlashEvent.OnServerEvent:Connect(function(player)
+        local char = player.Character
+        local pRoot = if char then char:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
+        if not pRoot then return end
+        if ghostRoot and (ghostRoot.Position - pRoot.Position).Magnitude <= 35 then
+            StalkerAI.BanishGhost(12.0)
+        end
+        if rootPart and monsterModel and (rootPart.Position - pRoot.Position).Magnitude <= 28 then
+            monsterModel:SetAttribute("IsStunned", true)
+            monsterModel:SetAttribute("StunExpiry", os.clock() + 4.0)
+            currentState = "Stunned"
+        end
+    end)
+
     -- Bind AI tick loop (5Hz tick)
     task.spawn(function()
         while true do
@@ -87,6 +114,145 @@ function StalkerAI.BindRig(rig: Model)
     print("[StalkerAI] Bound monster rig:", rig.Name)
 end
 
+function StalkerAI.OnActChanged(act: Types.LevelAct)
+    -- Filter patrol nodes to the active Act
+    table.clear(patrolNodes)
+    for _, instance in ipairs(CollectionService:GetTagged(GameConfig.TAGS.PatrolNode)) do
+        if instance:IsA("BasePart") then
+            local nodeAct = instance:GetAttribute("Act")
+            if nodeAct == act or (nodeAct == nil and act == "Act1_Appalachian") then
+                table.insert(patrolNodes, instance)
+            end
+        end
+    end
+    currentPatrolIndex = 1
+    currentState = "Patrol"
+    targetPlayer = nil
+    lastKnownPosition = nil
+    stageTimer = 0
+    currentStage = if act == "Act1_Appalachian" then 1 else 2
+
+    local spawnPos = ACT_MONSTER_SPAWNS[act]
+    if spawnPos then
+        if not monsterModel then
+            local found = Workspace:FindFirstChild("StalkerMonster")
+            if found and found:IsA("Model") then
+                StalkerAI.BindRig(found)
+            end
+        end
+        if rootPart then
+            rootPart.CFrame = CFrame.new(spawnPos)
+        end
+        if not ghostModel then
+            local foundGhost = Workspace:FindFirstChild("GhostMonster")
+            if foundGhost and foundGhost:IsA("Model") then
+                ghostModel = foundGhost
+                ghostRoot = foundGhost:FindFirstChild("HumanoidRootPart") :: BasePart?
+            end
+        end
+        if ghostRoot then
+            ghostRoot.CFrame = CFrame.new(spawnPos + Vector3.new(12, 3, 10))
+        end
+        print(string.format("[StalkerAI] Relocated Stalker & Ghost to %s (%d patrol nodes)", act, #patrolNodes))
+    end
+end
+
+function StalkerAI.BanishGhost(duration: number)
+    ghostBanishedUntil = os.clock() + duration
+    if ghostModel then
+        ghostModel:SetAttribute("BanishedUntil", ghostBanishedUntil)
+        for _, desc in ipairs(ghostModel:GetDescendants()) do
+            if desc:IsA("BasePart") then
+                desc.Transparency = 1
+            elseif desc:IsA("PointLight") then
+                desc.Enabled = false
+            end
+        end
+    end
+    print(string.format("[StalkerAI] Ghost Wraith BANISHED for %.1fs!", duration))
+end
+
+function StalkerAI.StepGhost(session: Types.GameState)
+    if not ghostModel or not ghostRoot then
+        local found = Workspace:FindFirstChild("GhostMonster")
+        if found and found:IsA("Model") then
+            ghostModel = found
+            ghostRoot = found:FindFirstChild("HumanoidRootPart") :: BasePart?
+        end
+        return
+    end
+
+    if os.clock() < ghostBanishedUntil then
+        return
+    else
+        -- Restore spectral visibility after banishment expires
+        if ghostRoot.Transparency >= 0.99 then
+            ghostRoot.Transparency = 0.55
+            local head = ghostModel:FindFirstChild("Head")
+            if head and head:IsA("BasePart") then head.Transparency = 0.4 end
+            local glow = ghostRoot:FindFirstChildOfClass("PointLight")
+            if glow then glow.Enabled = true end
+        end
+    end
+
+    -- Check direct flashlight beam banishment
+    for _, player in ipairs(Players:GetPlayers()) do
+        local stats = session.Players[player.UserId]
+        local char = player.Character
+        if stats and stats.IsFlashlightOn and char and char:FindFirstChild("Head") then
+            local pHead = char.Head :: BasePart
+            local offset = ghostRoot.Position - pHead.Position
+            if offset.Magnitude <= 26 and pHead.CFrame.LookVector:Dot(offset.Unit) > 0.90 then
+                StalkerAI.BanishGhost(12.0)
+                return
+            end
+        end
+    end
+
+    -- Target player with lowest sanity (< 60) or move toward recent noise
+    local huntedPos: Vector3? = ghostAlertPosition
+    local huntedPlayer: Player? = nil
+    local lowestSanity = 60
+
+    for _, player in ipairs(Players:GetPlayers()) do
+        local stats = session.Players[player.UserId]
+        local char = player.Character
+        local pRoot = if char then char:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
+        if stats and pRoot and not stats.IsDowned and stats.Sanity < lowestSanity then
+            lowestSanity = stats.Sanity
+            huntedPos = pRoot.Position + Vector3.new(0, 2, 0)
+            huntedPlayer = player
+        end
+    end
+
+    if huntedPos then
+        local delta = huntedPos - ghostRoot.Position
+        local dist = delta.Magnitude
+        if dist > 2.5 then
+            -- Phases directly through closed doors/walls
+            local stepDist = math.min(dist, 2.2)
+            local nextPos = ghostRoot.Position + delta.Unit * stepDist
+            ghostRoot.CFrame = CFrame.lookAt(nextPos, huntedPos)
+        elseif ghostAlertPosition and not huntedPlayer then
+            ghostAlertPosition = nil
+        end
+
+        -- Drain sanity & health at close range
+        if huntedPlayer and dist <= 6.5 then
+            local lastDrain = ghostDrainCooldown[huntedPlayer.UserId] or 0
+            if os.clock() - lastDrain >= 1.5 then
+                ghostDrainCooldown[huntedPlayer.UserId] = os.clock()
+                local stats = session.Players[huntedPlayer.UserId]
+                if stats then
+                    stats.Sanity = math.max(0, stats.Sanity - 10)
+                    stats.Health = math.max(10, stats.Health - 8)
+                    Net.FireClient(huntedPlayer, "SanityUpdated", stats.Sanity)
+                end
+            end
+        end
+    end
+end
+
 function StalkerAI.Step()
     if not monsterModel or not humanoid or not rootPart then
         local found = Workspace:FindFirstChild("StalkerMonster")
@@ -97,11 +263,14 @@ function StalkerAI.Step()
     end
 
     local session = GameManager.GetSession()
-    if session.Act == "Lobby" then
+    if session.Act == "Lobby" or session.Act == "Victory" then
         currentStage = 1
         stageTimer = 0
         return
     end
+
+    -- Step Ghost Wraith Entity alongside Stalker
+    StalkerAI.StepGhost(session)
 
     local diff = session.Difficulty
     stageTimer += 0.2
@@ -112,6 +281,8 @@ function StalkerAI.Step()
         rageTier = math.clamp(session.FusesCollected + 1, 1, 4)
     elseif session.Act == "Act2_Gothic" then
         rageTier = math.clamp(session.SealsBroken + 1, 1, 4)
+    elseif session.Act == "Act3_AbyssalMine" then
+        rageTier = math.clamp((session.MineGeneratorsCharged or 0) + 1, 1, 4)
     end
     local rageSpeedMultiplier = 1.0 + (rageTier - 1) * 0.12
 
@@ -320,6 +491,7 @@ function StalkerAI.OnNoiseDetected(noisePos: Vector3, radius: number, sourcePlay
     if dist <= effectiveRadius then
         print(string.format("[StalkerAI] Noise heard! Reason: %s (Dist: %.1f, Radius: %.1f)", reason, dist, effectiveRadius))
         lastKnownPosition = noisePos
+        ghostAlertPosition = noisePos + Vector3.new(0, 2, 0)
         currentState = "InvestigateNoise"
         stateTimer = 0
     end

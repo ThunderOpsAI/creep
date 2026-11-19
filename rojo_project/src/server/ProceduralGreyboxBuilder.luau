@@ -255,10 +255,28 @@ function ProceduralGreyboxBuilder.BuildAct1(): Model
     -- Vintage Telephone Table & Rotary Phone
     local phoneTable = createPart("PhoneTable", Vector3.new(4, 3, 3), CFrame.new(origin + Vector3.new(10, 2, -28)), Color3.fromRGB(40, 28, 20), Enum.Material.WoodPlanks, act1Model)
     local phone = createPart("RotaryPhone", Vector3.new(1.5, 1, 1.5), CFrame.new(origin + Vector3.new(10, 4, -28)), Color3.fromRGB(20, 20, 20), Enum.Material.Metal, act1Model)
+    phone:SetAttribute("DecoyType", "phone")
+    phone:SetAttribute("IsActive", false)
     CollectionService:AddTag(phone, GameConfig.TAGS.SoundDecoy)
+    addPrompt(phone, "Ring Phone", "Rotary Phone", "SoundDecoy", 9)
 
     -- Wardrobe #1 in Foyer
     ProceduralGreyboxBuilder.CreateWardrobe("Wardrobe_Foyer", CFrame.new(origin + Vector3.new(-12, 6, -28)), act1Model)
+
+    -- Storm Shutter in Foyer Window
+    local stormShutter = createPart("StormShutter_Foyer", Vector3.new(5, 6, 0.6), CFrame.new(origin + Vector3.new(-22, 6, -34)), Color3.fromRGB(45, 34, 24), Enum.Material.WoodPlanks, act1Model)
+    stormShutter:SetAttribute("IsLatched", false)
+    CollectionService:AddTag(stormShutter, GameConfig.TAGS.StormShutter)
+    addPrompt(stormShutter, "Latch / Unlatch", "Storm Shutter", "StormShutter", 9)
+
+    -- Perk Workbench & VHS Tape Deck in Foyer Corner
+    local workbench = createPart("PerkWorkbench", Vector3.new(5, 3.2, 2.5), CFrame.new(origin + Vector3.new(20, 2.1, -28)), Color3.fromRGB(52, 38, 26), Enum.Material.WoodPlanks, act1Model)
+    CollectionService:AddTag(workbench, GameConfig.TAGS.PerkWorkbench)
+    addPrompt(workbench, "Cycle Perk", "Survival Workbench", "PerkWorkbench", 9)
+
+    local vhsDeck = createPart("VHSTapeDeck", Vector3.new(2, 1, 1.5), CFrame.new(origin + Vector3.new(20, 4.2, -28)), Color3.fromRGB(28, 28, 32), Enum.Material.Metal, act1Model)
+    CollectionService:AddTag(vhsDeck, GameConfig.TAGS.VHSTapeDeck)
+    addPrompt(vhsDeck, "Play 1974 Tape", "VHS Tape Deck", "VHSTapeDeck", 9)
 
     -- ---------------- ROOM 2: GRAND HALLWAY (Z: -20 to 15, X: -10 to 10) ----------------
     -- Persian Runner Rug
@@ -281,10 +299,34 @@ function ProceduralGreyboxBuilder.BuildAct1(): Model
     shortcutDoor:SetAttribute("IsLocked", true)
     shortcutDoor:SetAttribute("IsOpen", false)
     CollectionService:AddTag(shortcutDoor, GameConfig.TAGS.Door)
+    addPrompt(shortcutDoor, "Open / Close", "Shortcut Door", "Door", 9)
 
     local shortcutLatch = createPart("ShortcutLatch", Vector3.new(0.6, 1.4, 0.6), CFrame.new(origin + Vector3.new(11, 5.5, 3)), Color3.fromRGB(80, 80, 85), Enum.Material.Metal, act1Model)
     shortcutLatch:SetAttribute("DoorTarget", "ShortcutDoor")
     CollectionService:AddTag(shortcutLatch, GameConfig.TAGS.ShortcutLatch)
+    addPrompt(shortcutLatch, "Unlatch Shortcut", "Door Latch", "ShortcutLatch", 9)
+
+    -- Bone Chime Tripwire across Grand Hallway
+    local boneChime = createPart("BoneChime_Hallway", Vector3.new(6, 2.5, 0.6), CFrame.new(origin + Vector3.new(0, 5.5, 5)), Color3.fromRGB(215, 205, 185), Enum.Material.Plastic, act1Model, false)
+    boneChime.Transparency = 0.25
+    boneChime:SetAttribute("IsDisarmed", false)
+    CollectionService:AddTag(boneChime, GameConfig.TAGS.BoneChime)
+    addPrompt(boneChime, "Disarm Tripwire", "Bone Chime", "BoneChime", 9)
+    local lastChimeTime = 0
+    boneChime.Touched:Connect(function(hit)
+        if boneChime:GetAttribute("IsDisarmed") == true then return end
+        local char = hit.Parent
+        if not char then return end
+        local player = Players:GetPlayerFromCharacter(char)
+        if player and os.clock() - lastChimeTime > 1.5 then
+            lastChimeTime = os.clock()
+            local root = char:FindFirstChild("HumanoidRootPart") :: BasePart?
+            if root then
+                local StalkerAI = require(script.Parent.StalkerAI)
+                StalkerAI.OnNoiseDetected(root.Position, 34, player, "BoneChime")
+            end
+        end
+    end)
 
     -- ---------------- ROOM 3: OVERGROWN DINING PARLOR (X: -30 to -10, Z: -20 to 15) ----------------
     local banquetTable = createPart("BanquetTable", Vector3.new(8, 3, 22), CFrame.new(origin + Vector3.new(-20, 2.5, -2)), Color3.fromRGB(40, 28, 20), Enum.Material.WoodPlanks, act1Model)
@@ -336,6 +378,19 @@ function ProceduralGreyboxBuilder.BuildAct1(): Model
     sinkDecoy:SetAttribute("DecoyType", "sink")
     sinkDecoy:SetAttribute("IsActive", false)
     CollectionService:AddTag(sinkDecoy, GameConfig.TAGS.SoundDecoy)
+    addPrompt(sinkDecoy, "Run Faucet", "Kitchen Sink", "SoundDecoy", 9)
+
+    -- Searchable Kitchen Drawer
+    local kitchenDrawer = createPart("Drawer_Kitchen", Vector3.new(2.5, 1.6, 2.5), CFrame.new(origin + Vector3.new(26.5, 2.4, -6)), Color3.fromRGB(58, 42, 30), Enum.Material.Wood, act1Model)
+    kitchenDrawer:SetAttribute("IsSearched", false)
+    kitchenDrawer:SetAttribute("LootType", "Battery")
+    CollectionService:AddTag(kitchenDrawer, GameConfig.TAGS.Drawer)
+    addPrompt(kitchenDrawer, "Search Drawer", "Pantry Drawer", "Drawer", 9)
+
+    -- Dumbwaiter Shaft in Kitchen
+    local dumbwaiter = createPart("Dumbwaiter_Kitchen", Vector3.new(3.5, 5, 3.5), CFrame.new(origin + Vector3.new(27, 3.5, -18)), Color3.fromRGB(48, 36, 26), Enum.Material.WoodPlanks, act1Model)
+    CollectionService:AddTag(dumbwaiter, GameConfig.TAGS.Dumbwaiter)
+    addPrompt(dumbwaiter, "Use Dumbwaiter", "Dumbwaiter Shaft", "Dumbwaiter", 9)
 
     -- Hanging Meat Chains Hazard Zone
     local chainsHazard = createPart("HazardChainsKitchen", Vector3.new(8, 8, 8), CFrame.new(origin + Vector3.new(19, 5, -12)), Color3.fromRGB(120, 120, 125), Enum.Material.Metal, act1Model, false)
@@ -377,6 +432,59 @@ function ProceduralGreyboxBuilder.BuildAct1(): Model
     tvDecoy:SetAttribute("DecoyType", "tv")
     tvDecoy:SetAttribute("IsActive", false)
     CollectionService:AddTag(tvDecoy, GameConfig.TAGS.SoundDecoy)
+    addPrompt(tvDecoy, "Toggle Static", "1974 CRT TV", "SoundDecoy", 9)
+
+    -- Occult Book & Secret Bookcase Wall in Study
+    local secretWall = createPart("SecretBookcaseWall", Vector3.new(1.5, 11, 6), CFrame.new(origin + Vector3.new(28.5, 6, 8)), Color3.fromRGB(44, 30, 20), Enum.Material.Wood, act1Model)
+    local occultBook = createPart("OccultBook_Study", Vector3.new(1.2, 0.4, 1.6), CFrame.new(origin + Vector3.new(27.4, 5.2, 7.2)), Color3.fromRGB(115, 28, 28), Enum.Material.Fabric, act1Model)
+    occultBook:SetAttribute("IsPulled", false)
+    CollectionService:AddTag(occultBook, GameConfig.TAGS.OccultBook)
+    addPrompt(occultBook, "Pull Book", "Leather Grimoire", "OccultBook", 9)
+
+    -- Searchable Study Desk Drawer & Drop Chute
+    local studyDrawer = createPart("Drawer_Study", Vector3.new(2.5, 1.6, 2.5), CFrame.new(origin + Vector3.new(22, 2.0, 9)), Color3.fromRGB(52, 36, 24), Enum.Material.Wood, act1Model)
+    studyDrawer:SetAttribute("IsSearched", false)
+    studyDrawer:SetAttribute("LootType", "Bandage")
+    CollectionService:AddTag(studyDrawer, GameConfig.TAGS.Drawer)
+    addPrompt(studyDrawer, "Search Drawer", "Study Drawer", "Drawer", 9)
+
+    local dropChute = createPart("DropChute_Study", Vector3.new(3.5, 1.5, 3.5), CFrame.new(origin + Vector3.new(14, 1.8, 8)), Color3.fromRGB(55, 58, 62), Enum.Material.CorrodedMetal, act1Model)
+    CollectionService:AddTag(dropChute, GameConfig.TAGS.DropChute)
+    addPrompt(dropChute, "Slide Down", "Crawlspace Drop Chute", "DropChute", 9)
+
+    -- Sub-floor Crawlspace Trench Network (Y = -2.5) + Vent Grates
+    createPart("CrawlspaceFloor", Vector3.new(54, 1, 56), CFrame.new(origin + Vector3.new(0, -3.5, 0)), Color3.fromRGB(26, 20, 16), Enum.Material.Slate, act1Model)
+    local ventDining = createPart("VentGrate_Dining", Vector3.new(3.5, 3.5, 0.5), CFrame.new(origin + Vector3.new(-15, 2.2, 13.5)), Color3.fromRGB(70, 72, 76), Enum.Material.Metal, act1Model)
+    ventDining:SetAttribute("IsOpen", false)
+    CollectionService:AddTag(ventDining, GameConfig.TAGS.VentGrate)
+    addPrompt(ventDining, "Unlatch / Kick", "Crawlspace Vent Grate", "VentGrate", 9)
+
+    local ventHallway = createPart("VentGrate_Hallway", Vector3.new(3.5, 3.5, 0.5), CFrame.new(origin + Vector3.new(6, 2.2, -18.5)), Color3.fromRGB(70, 72, 76), Enum.Material.Metal, act1Model)
+    ventHallway:SetAttribute("IsOpen", false)
+    CollectionService:AddTag(ventHallway, GameConfig.TAGS.VentGrate)
+    addPrompt(ventHallway, "Unlatch / Kick", "Crawlspace Vent Grate", "VentGrate", 9)
+
+    -- Basement Steam Valve & Scalding Steam Jet
+    local steamValve = createPart("SteamValve_Basement", Vector3.new(1.8, 1.8, 1.8), CFrame.new(origin + Vector3.new(12, 4.5, 26)), Color3.fromRGB(160, 45, 35), Enum.Material.CorrodedMetal, act1Model)
+    steamValve:SetAttribute("IsClosed", false)
+    CollectionService:AddTag(steamValve, GameConfig.TAGS.SteamValve)
+    addPrompt(steamValve, "Turn Valve", "Boiler Steam Valve", "SteamValve", 9)
+
+    local steamCloud = createPart("ScaldingSteamJet", Vector3.new(6, 6, 4), CFrame.new(origin + Vector3.new(6, 4, 26)), Color3.fromRGB(220, 225, 230), Enum.Material.SmoothPlastic, act1Model, false)
+    steamCloud.Transparency = 0.72
+    steamValve:SetAttribute("SteamTarget", "ScaldingSteamJet")
+
+    -- Randomized Bonus Supply Spawns (Defense Item + Extra Battery + Key)
+    local bonusAnchors = {
+        origin + Vector3.new(-24, 4.2, -8),
+        origin + Vector3.new(24, 4.2, -8),
+        origin + Vector3.new(16, 4.2, 4),
+        origin + Vector3.new(-16, 4.2, 24),
+    }
+    local idx1 = math.random(1, #bonusAnchors)
+    local idx2 = (idx1 % #bonusAnchors) + 1
+    ProceduralGreyboxBuilder.CreateDefensePickup("Flare_Estate1", CFrame.new(bonusAnchors[idx1]), "Flare", act1Model)
+    ProceduralGreyboxBuilder.CreateBatteryPickup("Battery_Random", CFrame.new(bonusAnchors[idx2]), act1Model)
 
     ProceduralGreyboxBuilder.CreateLoreNote("Note_Attic", CFrame.new(origin + Vector3.new(22, 4.2, 6)), "1974 - The final padlock digits are [CODE_P2]. It hates bright sudden flashes. If it reaches the cellar stairs, pray.", act1Model)
     ProceduralGreyboxBuilder.CreateFusePickup("Fuse_3", CFrame.new(origin + Vector3.new(27, 4.2, 10)), act1Model)
@@ -437,6 +545,7 @@ function ProceduralGreyboxBuilder.BuildAct1(): Model
     for i, pos in ipairs(patrolWaypoints) do
         local node = createPart("PatrolNode_" .. i, Vector3.new(2, 0.5, 2), CFrame.new(origin + pos), Color3.fromRGB(120, 30, 30), Enum.Material.Neon, act1Model, false)
         node.Transparency = 1
+        node:SetAttribute("Act", "Act1_Appalachian")
         CollectionService:AddTag(node, GameConfig.TAGS.PatrolNode)
     end
 
@@ -488,11 +597,172 @@ function ProceduralGreyboxBuilder.BuildAct2(): Model
     ProceduralGreyboxBuilder.CreateDefensePickup("Flare_Crypt1", CFrame.new(origin + Vector3.new(0, 3, -10)), "Flare", act2Model)
     ProceduralGreyboxBuilder.CreateDefensePickup("Ward_Crypt2", CFrame.new(origin + Vector3.new(-10, 3, 25)), "OccultWard", act2Model)
 
-    -- Escape Altar
+    -- Boiler Steam Valve & Heavy Gate Lever in Crypt
+    local cryptSteamValve = createPart("SteamValve_Crypt", Vector3.new(1.8, 1.8, 1.8), CFrame.new(origin + Vector3.new(-16, 4.5, -25)), Color3.fromRGB(160, 45, 35), Enum.Material.CorrodedMetal, act2Model)
+    cryptSteamValve:SetAttribute("IsClosed", false)
+    CollectionService:AddTag(cryptSteamValve, GameConfig.TAGS.SteamValve)
+    addPrompt(cryptSteamValve, "Close Boiler Valve", "Crypt Steam Valve", "SteamValve", 10)
+
+    local gateLever = createPart("HeavyGateLever", Vector3.new(1.5, 4, 1.5), CFrame.new(origin + Vector3.new(16, 4, 34)), Color3.fromRGB(95, 85, 75), Enum.Material.CorrodedMetal, act2Model)
+    gateLever:SetAttribute("IsActivated", false)
+    CollectionService:AddTag(gateLever, GameConfig.TAGS.HeavyGateLever)
+    addPrompt(gateLever, "Pull Gate Lever", "Portcullis Lever", "HeavyGateLever", 10)
+
+    -- Crypt Hiding Wardrobes
+    ProceduralGreyboxBuilder.CreateWardrobe("Wardrobe_CryptNorth", CFrame.new(origin + Vector3.new(-21, 6, -35)), act2Model)
+    ProceduralGreyboxBuilder.CreateWardrobe("Wardrobe_CryptSouth", CFrame.new(origin + Vector3.new(21, 6, 20)), act2Model)
+
+    -- Escape Altar (Descends to Act III: The Abyssal Mine)
     local altar = createPart("EscapeAltar", Vector3.new(12, 3, 8), CFrame.new(origin + Vector3.new(0, 1.5, 60)), Color3.fromRGB(40, 40, 50), Enum.Material.Slate, act2Model)
     altar:SetAttribute("IsEscapeTrigger", true)
+    CollectionService:AddTag(altar, GameConfig.TAGS.EscapeAltar)
+    addPrompt(altar, "Descend to Abyssal Mine", "Crypt Descent Altar", "EscapeAltar", 12)
+
+    -- Act II Patrol Nodes (Northern Ossuary, Sunken Nave, Ritual Chamber)
+    local act2PatrolWaypoints = {
+        Vector3.new(0, 3, -50),
+        Vector3.new(-12, 3, -25),
+        Vector3.new(12, 3, -25),
+        Vector3.new(0, 3, 0),
+        Vector3.new(-12, 3, 20),
+        Vector3.new(12, 3, 20),
+        Vector3.new(0, 3, 35),
+        Vector3.new(0, 3, 55),
+    }
+    for i, pos in ipairs(act2PatrolWaypoints) do
+        local node = createPart("Act2_PatrolNode_" .. i, Vector3.new(2, 0.5, 2), CFrame.new(origin + pos), Color3.fromRGB(120, 30, 30), Enum.Material.Neon, act2Model, false)
+        node.Transparency = 1
+        node:SetAttribute("Act", "Act2_Gothic")
+        CollectionService:AddTag(node, GameConfig.TAGS.PatrolNode)
+    end
 
     return act2Model
+end
+
+-- ==================== 3B. ACT III: THE ABYSSAL MINE ====================
+function ProceduralGreyboxBuilder.BuildAct3(): Model
+    local act3Model = Instance.new("Model")
+    act3Model.Name = "Act3_AbyssalMine"
+    act3Model.Parent = Workspace
+
+    local origin = Vector3.new(0, -100, 750)
+
+    -- Mine Floor, Ceiling & Rock Tunnel Walls
+    createPart("MineFloor", Vector3.new(60, 2, 140), CFrame.new(origin + Vector3.new(0, 0, 0)), Color3.fromRGB(28, 24, 22), Enum.Material.Rock, act3Model)
+    createPart("MineCeiling", Vector3.new(60, 2, 140), CFrame.new(origin + Vector3.new(0, 18, 0)), Color3.fromRGB(20, 18, 16), Enum.Material.Rock, act3Model)
+    createPart("MineWallL", Vector3.new(2, 18, 140), CFrame.new(origin + Vector3.new(-30, 9, 0)), Color3.fromRGB(32, 26, 22), Enum.Material.Rock, act3Model)
+    createPart("MineWallR", Vector3.new(2, 18, 140), CFrame.new(origin + Vector3.new(30, 9, 0)), Color3.fromRGB(32, 26, 22), Enum.Material.Rock, act3Model)
+    createPart("MineWallBack", Vector3.new(60, 18, 2), CFrame.new(origin + Vector3.new(0, 9, -70)), Color3.fromRGB(32, 26, 22), Enum.Material.Rock, act3Model)
+    createPart("MineWallFront", Vector3.new(60, 18, 2), CFrame.new(origin + Vector3.new(0, 9, 70)), Color3.fromRGB(32, 26, 22), Enum.Material.Rock, act3Model)
+
+    -- Timber Support Beams & Hanging Lanterns
+    for z = -55, 55, 22 do
+        createPart("MineBeamL_" .. z, Vector3.new(2.5, 17, 2.5), CFrame.new(origin + Vector3.new(-24, 8.5, z)), Color3.fromRGB(58, 40, 26), Enum.Material.Wood, act3Model)
+        createPart("MineBeamR_" .. z, Vector3.new(2.5, 17, 2.5), CFrame.new(origin + Vector3.new(24, 8.5, z)), Color3.fromRGB(58, 40, 26), Enum.Material.Wood, act3Model)
+        createPart("MineBeamTop_" .. z, Vector3.new(50, 2.5, 2.5), CFrame.new(origin + Vector3.new(0, 16.5, z)), Color3.fromRGB(58, 40, 26), Enum.Material.Wood, act3Model)
+    end
+
+    local mineLantern = createPart("MineLantern", Vector3.new(1.5, 2, 1.5), CFrame.new(origin + Vector3.new(0, 14, -45)), Color3.fromRGB(255, 150, 60), Enum.Material.Neon, act3Model, false)
+    local mLight = Instance.new("PointLight")
+    mLight.Color = Color3.fromRGB(255, 160, 70)
+    mLight.Brightness = 2.0
+    mLight.Range = 35
+    mLight.Parent = mineLantern
+
+    -- Ore Cart Cover Props
+    createPart("OreCart_1", Vector3.new(6, 4.5, 9), CFrame.new(origin + Vector3.new(-10, 3.25, -20)), Color3.fromRGB(60, 58, 55), Enum.Material.CorrodedMetal, act3Model)
+    createPart("OreCart_2", Vector3.new(6, 4.5, 9), CFrame.new(origin + Vector3.new(10, 3.25, 10)), Color3.fromRGB(60, 58, 55), Enum.Material.CorrodedMetal, act3Model)
+
+    -- 3 Mine Generator Fuel/Charge Nodes
+    local genOffsets = {
+        Vector3.new(-20, 3, -30),
+        Vector3.new(20, 3, 0),
+        Vector3.new(-20, 3, 30),
+    }
+    for i, offset in ipairs(genOffsets) do
+        local gen = createPart("MineGenerator_" .. i, Vector3.new(3.5, 4, 3.5), CFrame.new(origin + offset), Color3.fromRGB(140, 65, 35), Enum.Material.CorrodedMetal, act3Model)
+        gen:SetAttribute("IsCharged", false)
+        CollectionService:AddTag(gen, GameConfig.TAGS.MineGenerator)
+        addPrompt(gen, "Fuel & Charge", "Mine Generator #" .. i, "MineGenerator", 10)
+    end
+
+    -- Hiding Wardrobes & Defense Supplies
+    ProceduralGreyboxBuilder.CreateWardrobe("Wardrobe_MineWest", CFrame.new(origin + Vector3.new(-25, 6, 0)), act3Model)
+    ProceduralGreyboxBuilder.CreateWardrobe("Wardrobe_MineEast", CFrame.new(origin + Vector3.new(25, 6, -35)), act3Model)
+    ProceduralGreyboxBuilder.CreateDefensePickup("Flare_Mine1", CFrame.new(origin + Vector3.new(0, 3, -15)), "Flare", act3Model)
+    ProceduralGreyboxBuilder.CreateBatteryPickup("Battery_Mine1", CFrame.new(origin + Vector3.new(0, 3, 20)), act3Model)
+
+    -- Final Extraction Mine Elevator
+    local elevator = createPart("ExtractionMineElevator", Vector3.new(14, 2, 12), CFrame.new(origin + Vector3.new(0, 1.5, 58)), Color3.fromRGB(75, 80, 85), Enum.Material.DiamondPlate, act3Model)
+    elevator:SetAttribute("IsEscapeTrigger", true)
+    CollectionService:AddTag(elevator, GameConfig.TAGS.EscapeAltar)
+    addPrompt(elevator, "Activate Extraction Elevator", "Mine Extraction Elevator", "EscapeAltar", 12)
+
+    -- Act III Patrol Nodes
+    local act3PatrolWaypoints = {
+        Vector3.new(0, 3, -50),
+        Vector3.new(-16, 3, -25),
+        Vector3.new(16, 3, -25),
+        Vector3.new(0, 3, 0),
+        Vector3.new(-16, 3, 25),
+        Vector3.new(16, 3, 25),
+        Vector3.new(0, 3, 45),
+    }
+    for i, pos in ipairs(act3PatrolWaypoints) do
+        local node = createPart("Act3_PatrolNode_" .. i, Vector3.new(2, 0.5, 2), CFrame.new(origin + pos), Color3.fromRGB(120, 30, 30), Enum.Material.Neon, act3Model, false)
+        node.Transparency = 1
+        node:SetAttribute("Act", "Act3_AbyssalMine")
+        CollectionService:AddTag(node, GameConfig.TAGS.PatrolNode)
+    end
+
+    return act3Model
+end
+
+-- ==================== 4B. PROCEDURAL GHOST WRAITH RIG ====================
+function ProceduralGreyboxBuilder.BuildGhostRig(): Model
+    local rig = Instance.new("Model")
+    rig.Name = "GhostMonster"
+
+    local root = createPart("HumanoidRootPart", Vector3.new(2, 5, 2), CFrame.new(0, 8, 220), Color3.fromRGB(150, 230, 245), Enum.Material.ForceField, rig, false)
+    root.Transparency = 0.55
+    rig.PrimaryPart = root
+
+    local head = createPart("Head", Vector3.new(1.6, 1.8, 1.6), CFrame.new(0, 11.2, 220), Color3.fromRGB(190, 245, 255), Enum.Material.ForceField, rig, false)
+    head.Transparency = 0.4
+    local headWeld = Instance.new("WeldConstraint")
+    headWeld.Part0 = root
+    headWeld.Part1 = head
+    headWeld.Parent = root
+
+    local eyeL = createPart("EyeL", Vector3.new(0.28, 0.28, 0.2), CFrame.new(-0.35, 11.4, 219.2), Color3.fromRGB(120, 255, 255), Enum.Material.Neon, rig, false)
+    local eyeR = createPart("EyeR", Vector3.new(0.28, 0.28, 0.2), CFrame.new(0.35, 11.4, 219.2), Color3.fromRGB(120, 255, 255), Enum.Material.Neon, rig, false)
+    local wL = Instance.new("WeldConstraint")
+    wL.Part0 = head
+    wL.Part1 = eyeL
+    wL.Parent = head
+    local wR = Instance.new("WeldConstraint")
+    wR.Part0 = head
+    wR.Part1 = eyeR
+    wR.Parent = head
+
+    local glow = Instance.new("PointLight")
+    glow.Color = Color3.fromRGB(120, 240, 255)
+    glow.Brightness = 1.6
+    glow.Range = 18
+    glow.Parent = root
+
+    local humAudio = Instance.new("Sound")
+    humAudio.Name = "WraithHum"
+    humAudio.SoundId = GameConfig.SOUNDS.RadioMimic
+    humAudio.Volume = 0.5
+    humAudio.Looped = true
+    humAudio.RollOffMaxDistance = 45
+    humAudio.Parent = root
+    humAudio:Play()
+
+    rig:SetAttribute("BanishedUntil", 0)
+    rig.Parent = Workspace
+    return rig
 end
 
 -- ==================== 4. PROCEDURAL STALKER MONSTER RIG ====================

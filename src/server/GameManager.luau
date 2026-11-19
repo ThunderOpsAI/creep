@@ -46,6 +46,8 @@ local currentSession: Types.GameState = {
     SealsBroken = 0,
     SealsRequired = 4,
     IsGateUnlocked = false,
+    MineGeneratorsCharged = 0,
+    MineGeneratorsRequired = 3,
     SoloChallenges = {},
     Stats = {
         TotalDamageTaken = 0,
@@ -79,7 +81,9 @@ function GameManager.Init()
     local lobby = ProceduralGreyboxBuilder.BuildLobby()
     local act1 = ProceduralGreyboxBuilder.BuildAct1()
     ProceduralGreyboxBuilder.BuildAct2()
+    ProceduralGreyboxBuilder.BuildAct3()
     ProceduralGreyboxBuilder.BuildStalkerRig()
+    ProceduralGreyboxBuilder.BuildGhostRig()
 
     -- Generate Padlock Code
     currentSession.PadlockCode = generatePadlockCode()
@@ -223,6 +227,12 @@ function GameManager.Init()
         return { data = data, error = err }
     end
 
+    -- Return to Lobby from Victory / Game Over screen
+    local returnToLobbyEvent = Net.ServerGetEvent("ReturnToLobby")
+    returnToLobbyEvent.OnServerEvent:Connect(function()
+        GameManager.ResetToLobby()
+    end)
+
     print("[GameManager] Initialization complete. Code generated:", currentSession.PadlockCode)
 end
 
@@ -326,6 +336,18 @@ function GameManager.StartPodCountdown(queueType: "Coop" | "Solo", seconds: numb
     countdownTime = seconds
     task.spawn(function()
         while countdownTime > 0 do
+            local lobby = Workspace:FindFirstChild("SafeHouseLobby")
+            if lobby then
+                local podName = if queueType == "Coop" then "CoopQueuePod" else "SoloQueuePod"
+                local pod = lobby:FindFirstChild(podName)
+                if pod then
+                    local billboard = pod:FindFirstChild("StatusGui")
+                    local label = if billboard then billboard:FindFirstChild("Text") :: TextLabel? else nil
+                    if label then
+                        label.Text = string.format("%s\nLaunching in %ds...", if queueType == "Coop" then "CO-OP SURVIVAL" else "SOLO CHALLENGE", countdownTime)
+                    end
+                end
+            end
             task.wait(1)
             countdownTime -= 1
         end
@@ -395,12 +417,19 @@ function GameManager.LaunchGame(queueType: "Coop" | "Solo")
         end
     end
 
+    -- Relocate Stalker & Ghost AI to active Act
+    local StalkerAI = require(script.Parent.StalkerAI)
+    StalkerAI.OnActChanged(currentSession.Act)
+
     -- Broadcast session state sync
     Net.FireAllClients("GameStateSync", currentSession)
 end
 
 function GameManager.TransitionToAct(newAct: Types.LevelAct)
     currentSession.Act = newAct
+    local StalkerAI = require(script.Parent.StalkerAI)
+    StalkerAI.OnActChanged(newAct)
+
     for _, player in ipairs(Players:GetPlayers()) do
         local stats = currentSession.Players[player.UserId]
         if stats then
@@ -413,6 +442,40 @@ function GameManager.TransitionToAct(newAct: Types.LevelAct)
             })
         end
     end
+    Net.FireAllClients("GameStateSync", currentSession)
+end
+
+function GameManager.ResetToLobby()
+    currentSession.Act = "Lobby"
+    currentSession.ElapsedTime = 0
+    currentSession.FusesCollected = 0
+    currentSession.IsGeneratorRestored = false
+    currentSession.IsPadlockUnlocked = false
+    currentSession.SealsBroken = 0
+    currentSession.IsGateUnlocked = false
+    currentSession.MineGeneratorsCharged = 0
+    coopQueue = {}
+    soloQueue = {}
+
+    for _, player in ipairs(Players:GetPlayers()) do
+        local stats = currentSession.Players[player.UserId]
+        if stats then
+            stats.Health = stats.MaxHealth
+            stats.Sanity = stats.MaxSanity
+            stats.Battery = stats.MaxBattery
+            stats.Stamina = stats.MaxStamina
+            stats.IsDowned = false
+            stats.IsHiding = false
+        end
+        local char = player.Character
+        local hrp = if char then char:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
+        if hrp then
+            hrp.CFrame = CFrame.new(0, 5, 15)
+        end
+    end
+
+    local StalkerAI = require(script.Parent.StalkerAI)
+    StalkerAI.OnActChanged("Lobby")
     Net.FireAllClients("GameStateSync", currentSession)
 end
 

@@ -14,6 +14,7 @@
 
 local Players = game:GetService("Players")
 local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
 
 local Types = require(game:GetService("ReplicatedStorage"):WaitForChild("Shared"):WaitForChild("Types") :: ModuleScript)
 local GameConfig = require(game:GetService("ReplicatedStorage"):WaitForChild("Shared"):WaitForChild("GameConfig") :: ModuleScript)
@@ -35,6 +36,14 @@ local promptLabel: TextLabel?
 local noteFrame: Frame?
 local noteTextLabel: TextLabel?
 local challengeFrame: Frame?
+local objectiveLabel: TextLabel?
+local padlockFrame: Frame?
+local padlockDisplay: TextLabel?
+local padlockStatus: TextLabel?
+local enteredCode = ""
+local summaryFrame: Frame?
+local summaryTitle: TextLabel?
+local summaryBody: TextLabel?
 
 function HorrorHUD.Init()
     local gui = Instance.new("ScreenGui")
@@ -228,10 +237,240 @@ function HorrorHUD.Init()
     noteCloseHint.Text = "[Press E or Click to Put Away]"
     noteCloseHint.Parent = modal
 
-    -- Listen for server game state synchronization
+    local noteDismissBtn = Instance.new("TextButton")
+    noteDismissBtn.Size = UDim2.new(1, 0, 1, 0)
+    noteDismissBtn.BackgroundTransparency = 1
+    noteDismissBtn.Text = ""
+    noteDismissBtn.Parent = modal
+    noteDismissBtn.MouseButton1Click:Connect(function()
+        HorrorHUD.HideNote()
+    end)
+
+    -- Top-Left Live Objective Checklist Tracker
+    local objContainer = Instance.new("Frame")
+    objContainer.Name = "ObjectiveTracker"
+    objContainer.Size = UDim2.new(0, 290, 0, 140)
+    objContainer.Position = UDim2.new(0, 30, 0, 56)
+    objContainer.BackgroundColor3 = Color3.fromRGB(14, 14, 18)
+    objContainer.BackgroundTransparency = 0.35
+    objContainer.BorderSizePixel = 1
+    objContainer.BorderColor3 = Color3.fromRGB(70, 58, 45)
+    objContainer.Parent = gui
+    challengeFrame = objContainer
+
+    local objText = Instance.new("TextLabel")
+    objText.Name = "ObjectiveText"
+    objText.Size = UDim2.new(1, -16, 1, -12)
+    objText.Position = UDim2.new(0, 8, 0, 6)
+    objText.BackgroundTransparency = 1
+    objText.TextColor3 = Color3.fromRGB(225, 215, 195)
+    objText.Font = Enum.Font.Code
+    objText.TextSize = 12
+    objText.TextWrapped = true
+    objText.TextXAlignment = Enum.TextXAlignment.Left
+    objText.TextYAlignment = Enum.TextYAlignment.Top
+    objText.Text = "SAFE HOUSE LOBBY\n• Step onto Co-op or Solo Pod to begin"
+    objText.Parent = objContainer
+    objectiveLabel = objText
+
+    -- Interactive 4-Digit Padlock Keypad Modal
+    local padModal = Instance.new("Frame")
+    padModal.Name = "PadlockModal"
+    padModal.Size = UDim2.new(0, 260, 0, 340)
+    padModal.Position = UDim2.new(0.5, -130, 0.5, -170)
+    padModal.BackgroundColor3 = Color3.fromRGB(22, 20, 18)
+    padModal.BorderSizePixel = 2
+    padModal.BorderColor3 = Color3.fromRGB(160, 130, 65)
+    padModal.Visible = false
+    padModal.Parent = gui
+    padlockFrame = padModal
+
+    local padTitle = Instance.new("TextLabel")
+    padTitle.Size = UDim2.new(1, 0, 0, 28)
+    padTitle.BackgroundTransparency = 1
+    padTitle.Text = "CELLAR COMBINATION LOCK"
+    padTitle.TextColor3 = Color3.fromRGB(220, 190, 120)
+    padTitle.Font = Enum.Font.GothamBold
+    padTitle.TextSize = 13
+    padTitle.Parent = padModal
+
+    local padDisp = Instance.new("TextLabel")
+    padDisp.Name = "CodeDisplay"
+    padDisp.Size = UDim2.new(1, -24, 0, 40)
+    padDisp.Position = UDim2.new(0, 12, 0, 32)
+    padDisp.BackgroundColor3 = Color3.fromRGB(10, 10, 12)
+    padDisp.TextColor3 = Color3.fromRGB(245, 225, 165)
+    padDisp.Font = Enum.Font.Code
+    padDisp.TextSize = 24
+    padDisp.Text = "----"
+    padDisp.Parent = padModal
+    padlockDisplay = padDisp
+
+    local padStat = Instance.new("TextLabel")
+    padStat.Name = "Status"
+    padStat.Size = UDim2.new(1, -24, 0, 18)
+    padStat.Position = UDim2.new(0, 12, 0, 74)
+    padStat.BackgroundTransparency = 1
+    padStat.TextColor3 = Color3.fromRGB(200, 160, 110)
+    padStat.Font = Enum.Font.Code
+    padStat.TextSize = 11
+    padStat.Text = "Enter 4-digit code"
+    padStat.Parent = padModal
+    padlockStatus = padStat
+
+    local function refreshPadDisplay()
+        if padlockDisplay then
+            padlockDisplay.Text = enteredCode .. string.rep("-", 4 - #enteredCode)
+        end
+    end
+
+    local function appendDigit(d: string)
+        if #enteredCode < 4 then
+            enteredCode ..= d
+            refreshPadDisplay()
+        end
+    end
+
+    local keys = { "1", "2", "3", "4", "5", "6", "7", "8", "9", "CLR", "0", "OK" }
+    for idx, keyText in ipairs(keys) do
+        local col = (idx - 1) % 3
+        local row = math.floor((idx - 1) / 3)
+        local btn = Instance.new("TextButton")
+        btn.Size = UDim2.new(0, 72, 0, 44)
+        btn.Position = UDim2.new(0, 16 + col * 78, 0, 100 + row * 50)
+        btn.BackgroundColor3 = Color3.fromRGB(40, 36, 32)
+        btn.TextColor3 = Color3.fromRGB(235, 225, 200)
+        btn.Font = Enum.Font.GothamBold
+        btn.TextSize = 16
+        btn.Text = keyText
+        btn.Parent = padModal
+        btn.MouseButton1Click:Connect(function()
+            if keyText == "CLR" then
+                enteredCode = ""
+                refreshPadDisplay()
+            elseif keyText == "OK" then
+                if #enteredCode == 4 then
+                    Net.FireServer("SubmitPadlockCode", enteredCode)
+                end
+            else
+                appendDigit(keyText)
+            end
+        end)
+    end
+
+    local padCloseBtn = Instance.new("TextButton")
+    padCloseBtn.Size = UDim2.new(1, -32, 0, 26)
+    padCloseBtn.Position = UDim2.new(0, 16, 1, -34)
+    padCloseBtn.BackgroundColor3 = Color3.fromRGB(60, 28, 28)
+    padCloseBtn.TextColor3 = Color3.fromRGB(235, 210, 210)
+    padCloseBtn.Font = Enum.Font.Gotham
+    padCloseBtn.TextSize = 12
+    padCloseBtn.Text = "CLOSE [E]"
+    padCloseBtn.Parent = padModal
+    padCloseBtn.MouseButton1Click:Connect(function()
+        HorrorHUD.CloseModals()
+    end)
+
+    -- Keyboard digit support while Padlock Modal is open
+    UserInputService.InputBegan:Connect(function(input, gameProcessed)
+        if not padlockFrame or not padlockFrame.Visible then return end
+        local keyNum = input.KeyCode.Value - Enum.KeyCode.Zero.Value
+        if keyNum >= 0 and keyNum <= 9 then
+            appendDigit(tostring(keyNum))
+        elseif input.KeyCode == Enum.KeyCode.Backspace then
+            enteredCode = string.sub(enteredCode, 1, math.max(0, #enteredCode - 1))
+            refreshPadDisplay()
+        elseif input.KeyCode == Enum.KeyCode.Return and #enteredCode == 4 then
+            Net.FireServer("SubmitPadlockCode", enteredCode)
+        end
+    end)
+
+    -- Victory / Game Over Summary Modal
+    local sumModal = Instance.new("Frame")
+    sumModal.Name = "SummaryModal"
+    sumModal.Size = UDim2.new(0, 440, 0, 280)
+    sumModal.Position = UDim2.new(0.5, -220, 0.5, -140)
+    sumModal.BackgroundColor3 = Color3.fromRGB(16, 14, 18)
+    sumModal.BorderSizePixel = 2
+    sumModal.BorderColor3 = Color3.fromRGB(190, 150, 75)
+    sumModal.Visible = false
+    sumModal.Parent = gui
+    summaryFrame = sumModal
+
+    local sumTitle = Instance.new("TextLabel")
+    sumTitle.Size = UDim2.new(1, -24, 0, 38)
+    sumTitle.Position = UDim2.new(0, 12, 0, 14)
+    sumTitle.BackgroundTransparency = 1
+    sumTitle.TextColor3 = Color3.fromRGB(240, 200, 110)
+    sumTitle.Font = Enum.Font.GothamBold
+    sumTitle.TextSize = 22
+    sumTitle.Text = "ESCAPED THE CRAWLSPACE"
+    sumTitle.Parent = sumModal
+    summaryTitle = sumTitle
+
+    local sumBody = Instance.new("TextLabel")
+    sumBody.Size = UDim2.new(1, -32, 0, 145)
+    sumBody.Position = UDim2.new(0, 16, 0, 60)
+    sumBody.BackgroundTransparency = 1
+    sumBody.TextColor3 = Color3.fromRGB(220, 215, 205)
+    sumBody.Font = Enum.Font.Code
+    sumBody.TextSize = 14
+    sumBody.TextWrapped = true
+    sumBody.TextYAlignment = Enum.TextYAlignment.Top
+    sumBody.Text = ""
+    sumBody.Parent = sumModal
+    summaryBody = sumBody
+
+    local playAgainBtn = Instance.new("TextButton")
+    playAgainBtn.Size = UDim2.new(0, 240, 0, 40)
+    playAgainBtn.Position = UDim2.new(0.5, -120, 1, -56)
+    playAgainBtn.BackgroundColor3 = Color3.fromRGB(45, 95, 65)
+    playAgainBtn.TextColor3 = Color3.fromRGB(240, 245, 240)
+    playAgainBtn.Font = Enum.Font.GothamBold
+    playAgainBtn.TextSize = 14
+    playAgainBtn.Text = "PLAY AGAIN / RETURN TO LOBBY"
+    playAgainBtn.Parent = sumModal
+    playAgainBtn.MouseButton1Click:Connect(function()
+        sumModal.Visible = false
+        Net.FireServer("ReturnToLobby")
+    end)
+
+    -- Listen for server game state synchronization & UI modals
     local syncEvent = Net.ClientGetEvent("GameStateSync")
     syncEvent.OnClientEvent:Connect(function(session: Types.GameState)
         HorrorHUD.OnGameStateSync(session)
+    end)
+
+    local loreEvent = Net.ClientGetEvent("ShowLoreNote")
+    loreEvent.OnClientEvent:Connect(function(text: string)
+        HorrorHUD.ShowNote(text)
+    end)
+
+    local openPadlockEvent = Net.ClientGetEvent("OpenPadlockUI")
+    openPadlockEvent.OnClientEvent:Connect(function(isPowered: boolean)
+        enteredCode = ""
+        refreshPadDisplay()
+        if padlockStatus then
+            padlockStatus.Text = if isPowered then "Enter 4-digit code" else "WARNING: Restore Fusebox Power first!"
+        end
+        if padlockFrame then
+            padlockFrame.Visible = true
+        end
+    end)
+
+    local padlockResultEvent = Net.ClientGetEvent("PadlockResult")
+    padlockResultEvent.OnClientEvent:Connect(function(success: boolean, message: string)
+        if padlockStatus then
+            padlockStatus.Text = message
+        end
+        if success then
+            task.delay(0.6, function()
+                HorrorHUD.CloseModals()
+            end)
+        else
+            enteredCode = ""
+            refreshPadDisplay()
+        end
     end)
 
     print("[HorrorHUD] Initialized.")
@@ -300,8 +539,110 @@ function HorrorHUD.HideNote()
     end
 end
 
+function HorrorHUD.IsModalOpen(): boolean
+    local noteOpen = noteFrame ~= nil and noteFrame.Visible
+    local padOpen = padlockFrame ~= nil and padlockFrame.Visible
+    return noteOpen or padOpen
+end
+
+function HorrorHUD.CloseModals()
+    if noteFrame then
+        noteFrame.Visible = false
+    end
+    if padlockFrame then
+        padlockFrame.Visible = false
+    end
+end
+
 function HorrorHUD.OnGameStateSync(session: Types.GameState)
-    -- Updates objective trackers and solo challenge cards
+    -- Update Rage Tier
+    local tier = 1
+    if session.Act == "Act1_Appalachian" then
+        tier = math.clamp(session.FusesCollected + 1, 1, 4)
+    elseif session.Act == "Act2_Gothic" then
+        tier = math.clamp(session.SealsBroken + 1, 1, 4)
+    elseif session.Act == "Act3_AbyssalMine" then
+        tier = math.clamp((session.MineGeneratorsCharged or 0) + 1, 1, 4)
+    end
+    HorrorHUD.UpdateRageTier(tier)
+
+    -- Update Live Top-Left Objective Checklist Tracker
+    if objectiveLabel then
+        local lines: { string } = {}
+        if session.Act == "Lobby" then
+            table.insert(lines, "SAFE HOUSE LOBBY")
+            table.insert(lines, "• Step onto Co-op or Solo Pod to begin")
+        elseif session.Act == "Act1_Appalachian" then
+            table.insert(lines, "ACT I: APPALACHIAN ESTATE")
+            table.insert(lines, string.format("[%s] Fuses: %d / %d", if session.FusesCollected >= session.FusesRequired then "X" else " ", session.FusesCollected, session.FusesRequired))
+            table.insert(lines, string.format("[%s] Restore Breaker Power", if session.IsGeneratorRestored then "X" else " "))
+            table.insert(lines, string.format("[%s] Unlock Cellar Padlock", if session.IsPadlockUnlocked then "X" else " "))
+            table.insert(lines, "[ ] Descend Cellar Door")
+        elseif session.Act == "Act2_Gothic" then
+            table.insert(lines, "ACT II: SUNKEN GOTHIC CRYPT")
+            table.insert(lines, string.format("[%s] Ritual Seals: %d / %d", if session.SealsBroken >= session.SealsRequired then "X" else " ", session.SealsBroken, session.SealsRequired))
+            table.insert(lines, string.format("[%s] Open Iron Portcullis Gate", if session.IsGateUnlocked then "X" else " "))
+            table.insert(lines, "[ ] Activate Crypt Descent Altar")
+        elseif session.Act == "Act3_AbyssalMine" then
+            local charged = session.MineGeneratorsCharged or 0
+            local required = session.MineGeneratorsRequired or 3
+            table.insert(lines, "ACT III: THE ABYSSAL MINE")
+            table.insert(lines, string.format("[%s] Mine Generators: %d / %d", if charged >= required then "X" else " ", charged, required))
+            table.insert(lines, "[ ] Activate Extraction Elevator")
+        elseif session.Act == "Victory" then
+            table.insert(lines, "ESCAPED! ALL 3 ACTS COMPLETE")
+        end
+
+        if session.IsSolo and session.SoloChallenges then
+            local activeCount = 0
+            for _, chal in pairs(session.SoloChallenges) do
+                if not chal.IsFailed then
+                    activeCount += 1
+                end
+            end
+            table.insert(lines, string.format("SOLO CHALLENGES INTACT: %d/4", activeCount))
+        end
+
+        objectiveLabel.Text = table.concat(lines, "\n")
+    end
+
+    -- Check for Victory or Full Team Wipe
+    local allDowned = false
+    if session.Act ~= "Lobby" and session.Act ~= "Victory" and session.PlayerCount > 0 then
+        local alive = 0
+        for _, pStats in pairs(session.Players) do
+            if not pStats.IsDowned and pStats.Health > 0 then
+                alive += 1
+            end
+        end
+        if alive == 0 then
+            allDowned = true
+        end
+    end
+
+    if summaryFrame and summaryTitle and summaryBody then
+        if session.Act == "Victory" or allDowned then
+            summaryTitle.Text = if session.Act == "Victory" then "ESCAPED THE CRAWLSPACE" else "CONSUMED BY THE DARK"
+            summaryTitle.TextColor3 = if session.Act == "Victory" then Color3.fromRGB(110, 235, 145) else Color3.fromRGB(235, 80, 80)
+            local mins = math.floor(session.ElapsedTime / 60)
+            local secs = math.floor(session.ElapsedTime % 60)
+            summaryBody.Text = string.format(
+                "Mode: %s\nTime Elapsed: %02d:%02d\nFuses Collected: %d/%d\nRitual Seals Shattered: %d/%d\nMine Generators Charged: %d/%d",
+                session.PlayerMode,
+                mins,
+                secs,
+                session.FusesCollected,
+                session.FusesRequired,
+                session.SealsBroken,
+                session.SealsRequired,
+                session.MineGeneratorsCharged or 0,
+                session.MineGeneratorsRequired or 3
+            )
+            summaryFrame.Visible = true
+        else
+            summaryFrame.Visible = false
+        end
+    end
 end
 
 return HorrorHUD

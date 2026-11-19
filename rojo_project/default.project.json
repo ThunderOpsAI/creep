@@ -2,6 +2,32 @@
   "name": "CrawlspaceHorror",
   "tree": {
     "$className": "DataModel",
+    "Workspace": {
+      "$className": "Workspace",
+      "Baseplate": {
+        "$className": "Part",
+        "$properties": {
+          "Anchored": true,
+          "CanCollide": true,
+          "Size": [256, 4, 256],
+          "Position": [0, -4, 0],
+          "Color": [0.12, 0.11, 0.1]
+        }
+      },
+      "LobbySpawn": {
+        "$className": "SpawnLocation",
+        "$properties": {
+          "Anchored": true,
+          "CanCollide": true,
+          "Neutral": true,
+          "Enabled": true,
+          "Size": [8, 1, 8],
+          "Position": [0, 1.5, 15],
+          "Transparency": 1,
+          "Duration": 0
+        }
+      }
+    },
     "ReplicatedStorage": {
       "Shared": {
         "$path": "src/shared"

@@ -43,6 +43,10 @@ export type EventName =
     | "DumbwaiterMove"
     | "SteamValveToggle"
     | "SaveCheckpoint"
+    | "ShowLoreNote"
+    | "OpenPadlockUI"
+    | "PadlockResult"
+    | "ReturnToLobby"
 
 export type FunctionName =
     | "GetSessionState"

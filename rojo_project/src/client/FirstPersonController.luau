@@ -22,6 +22,7 @@ local Workspace = game:GetService("Workspace")
 local Types = require(game:GetService("ReplicatedStorage"):WaitForChild("Shared"):WaitForChild("Types") :: ModuleScript)
 local GameConfig = require(game:GetService("ReplicatedStorage"):WaitForChild("Shared"):WaitForChild("GameConfig") :: ModuleScript)
 local Net = require(game:GetService("ReplicatedStorage"):WaitForChild("Shared"):WaitForChild("Net") :: ModuleScript)
+local HorrorHUD = require(script.Parent.HorrorHUD)
 
 local FirstPersonController = {}
 
@@ -33,6 +34,7 @@ local rootPart: BasePart?
 
 -- Movement & Stealth State
 local stamina = GameConfig.PLAYER.STAMINA_MAX
+local oxygen = 100
 local isSprinting = false
 local isCrouching = false
 local isCeilingLocked = false
@@ -108,6 +110,10 @@ function FirstPersonController.Init()
 
         -- Interact Key [E] (or [Shift+E] for kicking vent grate)
         elseif input.KeyCode == Enum.KeyCode.E then
+            if HorrorHUD.IsModalOpen() then
+                HorrorHUD.CloseModals()
+                return
+            end
             local isShiftHeld = UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) or UserInputService:IsKeyDown(Enum.KeyCode.RightShift)
             if isShiftHeld and currentHoveredObject and (currentHoveredObject:HasTag(GameConfig.TAGS.VentGrate) or (currentHoveredObject.Parent and currentHoveredObject.Parent:HasTag(GameConfig.TAGS.VentGrate))) then
                 Net.FireServer("CrawlspaceVentKick", currentHoveredObject)
@@ -215,6 +221,34 @@ function FirstPersonController.Update(dt: number)
     local targetFov = if isSprinting then 80 elseif isCrouching then 68 else 70
     camera.FieldOfView = math.clamp(camera.FieldOfView + (targetFov - camera.FieldOfView) * 0.1, 65, 82)
 
+    -- Breath-hold Oxygen Drain & Recovery
+    if isHoldingBreath then
+        oxygen = math.max(0, oxygen - 22 * dt)
+        if oxygen <= 0 then
+            isHoldingBreath = false
+            Net.FireServer("HoldBreath", false)
+        end
+    else
+        oxygen = math.min(100, oxygen + 18 * dt)
+    end
+
+    -- Live Client HUD Telemetry Updates
+    HorrorHUD.UpdateStamina(stamina)
+    HorrorHUD.SetCrawlspaceLocked(isCeilingLocked)
+    HorrorHUD.UpdateOxygen(oxygen)
+
+    local dbRatio = 0.08
+    if isHoldingBreath then
+        dbRatio = 0.05
+    elseif isSprinting and speed > 2 then
+        dbRatio = 0.85
+    elseif isCrouching and speed > 0.5 then
+        dbRatio = 0.1
+    elseif speed > 1 then
+        dbRatio = 0.35
+    end
+    HorrorHUD.UpdateDecibel(dbRatio)
+
     -- Interaction Raycaster
     FirstPersonController.UpdateInteractionRaycast()
 end
@@ -230,8 +264,16 @@ function FirstPersonController.UpdateInteractionRaycast()
     local result = Workspace:Raycast(unitRay.Origin, unitRay.Direction * MAX_INTERACT_DISTANCE, raycastParams)
     if result and result.Instance then
         currentHoveredObject = result.Instance
+        local prompt = result.Instance:FindFirstChildOfClass("ProximityPrompt")
+            or (result.Instance.Parent and result.Instance.Parent:FindFirstChildOfClass("ProximityPrompt"))
+        if prompt then
+            HorrorHUD.SetPrompt("[E] " .. prompt.ActionText .. " — " .. prompt.ObjectText)
+        else
+            HorrorHUD.SetPrompt("")
+        end
     else
         currentHoveredObject = nil
+        HorrorHUD.SetPrompt("")
     end
 end
 
@@ -283,6 +325,10 @@ function FirstPersonController.TryInteract()
         payload = { TargetInstance = target, InteractionType = "VHSTapeDeck" }
     elseif target:HasTag(GameConfig.TAGS.KeyPickup) or target:HasTag(GameConfig.TAGS.ToolPickup) or target:HasTag(GameConfig.TAGS.MedicinePickup) then
         payload = { TargetInstance = target, InteractionType = "ItemPickup" }
+    elseif target:HasTag(GameConfig.TAGS.EscapeAltar) or (target.Parent and target.Parent:HasTag(GameConfig.TAGS.EscapeAltar)) then
+        payload = { TargetInstance = target, InteractionType = "EscapeAltar" }
+    elseif target:HasTag(GameConfig.TAGS.MineGenerator) or (target.Parent and target.Parent:HasTag(GameConfig.TAGS.MineGenerator)) then
+        payload = { TargetInstance = target, InteractionType = "MineGenerator" }
     end
 
     if payload then

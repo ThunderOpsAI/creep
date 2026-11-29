@@ -18,9 +18,15 @@ describe('Chapter 1 & Chapter 2 Playable Completeness', () => {
     expect(Object.keys(placements)).toHaveLength(manifest.randomizableItemIds.length);
     expect(placements['key_rusted_shed']).toBeDefined();
 
-    // Solve Chapter 1 chain
-    expect(puzzles.completeStep('key_rusted_shed').success).toBe(true);
+    // Solve Chapter 1 5-floor quest chain
+    expect(puzzles.completeStep('key_servants').success).toBe(true);
+    expect(puzzles.completeStep('fuse_1').success).toBe(true);
+    expect(puzzles.completeStep('fuse_2').success).toBe(true);
+    expect(puzzles.completeStep('fuse_3').success).toBe(true);
+    expect(puzzles.completeStep('fuse_4').success).toBe(true);
     expect(puzzles.completeStep('fusebox_main').success).toBe(true);
+    expect(puzzles.completeStep('note_code_1').success).toBe(true);
+    expect(puzzles.completeStep('note_code_2').success).toBe(true);
     expect(puzzles.completeStep('padlock_cellar', '0000').success).toBe(false);
     expect(puzzles.completeStep('padlock_cellar', '1974').success).toBe(true);
     expect(puzzles.isCompleted(manifest.exitObjectiveId)).toBe(true);

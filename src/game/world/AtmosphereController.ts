@@ -17,7 +17,9 @@ export class AtmosphereController {
         pos.x >= z.bounds.minX &&
         pos.x <= z.bounds.maxX &&
         pos.z >= z.bounds.minZ &&
-        pos.z <= z.bounds.maxZ
+        pos.z <= z.bounds.maxZ &&
+        (z.bounds.minY === undefined || pos.y >= z.bounds.minY) &&
+        (z.bounds.maxY === undefined || pos.y <= z.bounds.maxY)
       ) {
         return z;
       }

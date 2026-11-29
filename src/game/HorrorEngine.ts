@@ -423,6 +423,15 @@ export class HorrorEngine {
   private keys: Record<string, boolean> = {};
   private isSprinting: boolean = false;
   public isCrouching: boolean = false;
+  private noiseSpikeDb: number = 0;
+
+  private emitNoise(pos: THREE.Vector3, radius: number, spikeDb?: number) {
+    this.stalker.notifyNoise(pos, radius, this.camera.position);
+    const db = spikeDb ?? Math.min(100, Math.round(radius * 2.5));
+    if (db > this.noiseSpikeDb) {
+      this.noiseSpikeDb = db;
+    }
+  }
   private bobTimer: number = 0;
   private footstepTimer: number = 0;
   private hazardCooldownTimer: number = 0;
@@ -573,6 +582,8 @@ export class HorrorEngine {
     this.hazardZones = built.hazardZones;
     this.wallColliders = built.wallColliders;
     this.collisionSystem.setColliders(this.wallColliders);
+    this.collisionSystem.setFloorSurfaces(built.floorSurfaces || []);
+    this.collisionSystem.setStairRamps(built.stairRamps || []);
     this.doorColliders = built.doorColliders;
     this.porchLantern = built.porchLantern;
     this.crawlspaceZones = built.crawlspaceZones;
@@ -748,6 +759,7 @@ export class HorrorEngine {
     this.stats.isFlashlightOn = !this.stats.isFlashlightOn;
     this.flashlight.visible = this.stats.isFlashlightOn;
     this.soundSynth.playFlashlightClick(this.stats.isFlashlightOn);
+    this.emitNoise(this.camera.position, GameConfig.NOISE.FLASHLIGHT_CLICK_RADIUS, 34);
     this.notifyState();
   }
 
@@ -870,6 +882,30 @@ export class HorrorEngine {
     this.notifyState();
   }
 
+  private computeTargetCamY(): number {
+    if (this.stats.inCrawlspace) {
+      return this.camera.position.y < -6.0 ? -11.15 : (this.camera.position.y < -0.2 ? -0.9 : 1.05);
+    }
+    const eyeHeight = this.isCrouching ? 1.05 : 1.7;
+    if (this.currentAct === 'Act1_Appalachian' || this.currentAct === 'Lobby') {
+      const groundY = this.collisionSystem.getGroundY(
+        this.camera.position.x,
+        this.camera.position.z,
+        this.camera.position.y - eyeHeight
+      );
+      if (groundY !== null) {
+        return groundY + eyeHeight;
+      }
+    }
+    if (this.currentAct === 'Act3_AbyssalMine') {
+      return this.isCrouching ? -11.0 : -10.3;
+    }
+    if (this.currentAct === 'Act2_Gothic') {
+      return this.isCrouching ? -4.15 : -3.5;
+    }
+    return eyeHeight;
+  }
+
   // --- AABB / Cylinder Sliding Collision Resolution ---
   private resolveCollisions(nextPos: THREE.Vector3, currentPos: THREE.Vector3, radius: number = 0.45): THREE.Vector3 {
     const combined: THREE.Box3[] = [...this.wallColliders];
@@ -972,6 +1008,11 @@ export class HorrorEngine {
           }
 
           this.soundSynth.playDoorCreak();
+          const doorRad =
+            this.stats.equippedPerk === 'GreasedHinges'
+              ? GameConfig.NOISE.DOOR_INTERACT_RADIUS * 0.5
+              : GameConfig.NOISE.DOOR_INTERACT_RADIUS;
+          this.emitNoise(obj.position, doorRad, 48);
 
           const leaf = (obj.extraData?.leafMesh as THREE.Object3D) || obj.mesh;
           leaf.updateMatrixWorld(true);
@@ -1072,6 +1113,12 @@ export class HorrorEngine {
     } else if (obj.type === 'BoneChime') {
       // Feature #30: Bone-chime doorway trap disarm
       this.soundSynth.playBoneChime();
+      this.emitNoise(obj.position, 14, 42);
+      for (const h of this.hazardZones) {
+        if (h.type === 'bonechime' && h.center.distanceTo(obj.position) < 3.5) {
+          h.extraData = { ...h.extraData, disarmed: true };
+        }
+      }
       this.scene.remove(obj.mesh);
       this.interactiveObjects = this.interactiveObjects.filter((o) => o.id !== obj.id);
       this.notifyState();
@@ -1150,6 +1197,7 @@ export class HorrorEngine {
       const itemType = obj.extraData?.itemType as string;
       if (itemType === 'Fuse') {
         this.stats.fusesCollected++;
+        this.activeChapterSession?.puzzles.completeStep(obj.id);
         if (obj.extraData?.isCorroded) {
           this.stats.corrodedFuseInstalled = true;
           this.corrodedFuseTimer = 60.0;
@@ -1187,12 +1235,32 @@ export class HorrorEngine {
         this.scene.remove(obj.mesh);
         this.interactiveObjects = this.interactiveObjects.filter((o) => o.id !== obj.id);
         this.soundSynth.playFlashlightClick(true);
-      } else if (itemType === 'ShedKey') {
+      } else if (itemType === 'ShedKey' || itemType === 'ServantsKey') {
         this.stats.hasShedKey = true;
         this.activeChapterSession?.puzzles.completeStep(obj.id);
         this.scene.remove(obj.mesh);
         this.interactiveObjects = this.interactiveObjects.filter((o) => o.id !== obj.id);
         this.soundSynth.playFlashlightClick(false);
+      } else if (itemType === 'BrassSafeKey') {
+        this.stats.hasEstateKey = true;
+        this.activeChapterSession?.puzzles.completeStep(obj.id);
+        this.scene.remove(obj.mesh);
+        this.interactiveObjects = this.interactiveObjects.filter((o) => o.id !== obj.id);
+        this.soundSynth.playFlashlightClick(false);
+      } else if (itemType === 'MasterSafe') {
+        const check = this.activeChapterSession?.puzzles.canComplete(obj.id);
+        if (check && !check.allowed) {
+          if (this.onPromptChange) {
+            this.onPromptChange('Locked: Requires Brass Safe Key (Trophy Hall, F2)', null);
+          }
+          return;
+        }
+        this.activeChapterSession?.puzzles.completeStep(obj.id);
+        this.stats.flaresCount++;
+        this.stats.battery = Math.min(100, this.stats.battery + 50);
+        this.scene.remove(obj.mesh);
+        this.interactiveObjects = this.interactiveObjects.filter((o) => o.id !== obj.id);
+        this.soundSynth.playBreakerClunk();
       } else if (itemType === 'EstateKey') {
         this.stats.hasEstateKey = true;
         this.scene.remove(obj.mesh);
@@ -1235,10 +1303,19 @@ export class HorrorEngine {
       }
       this.notifyState();
     } else if (obj.type === 'LoreNote') {
+      this.activeChapterSession?.puzzles.completeStep(obj.id);
       const title = (obj.extraData?.title as string) || 'Lore Note';
       const body = (obj.extraData?.body as string) || '';
       if (this.onReadNote) this.onReadNote(title, body);
+      this.notifyState();
     } else if (obj.type === 'Fusebox') {
+      const check = this.activeChapterSession?.puzzles.canComplete(obj.id);
+      if (check && !check.allowed) {
+        if (this.onPromptChange) {
+          this.onPromptChange(`Breaker Locked: ${check.missingPrerequisites.join(', ')}`, null);
+        }
+        return;
+      }
       if (this.stats.fusesCollected >= this.stats.fusesRequired && !this.stats.isGeneratorRestored) {
         this.stats.isGeneratorRestored = true;
         this.activeChapterSession?.puzzles.completeStep(obj.id);
@@ -1430,7 +1507,7 @@ export class HorrorEngine {
   public startAct1(isSolo: boolean) {
     this.isMenuCameraActive = false;
     this.stats.isSolo = isSolo;
-    this.stats.fusesRequired = isSolo ? 2 : 3;
+    this.stats.fusesRequired = 4;
     this.stats.sealsRequired = isSolo ? 2 : 4;
     this.stats.mineRelaysRequired = isSolo ? 2 : 3;
     this.stats.maxBattery = this.stats.equippedPerk === 'Eveready' ? 140 : GameConfig.PLAYER.BATTERY_MAX;
@@ -1910,9 +1987,12 @@ export class HorrorEngine {
         if (this.isSprinting && !this.isCrouching && !this.stats.inCrawlspace && this.stats.stamina > 10) {
           speed = GameConfig.PLAYER.SPRINT_WALK_SPEED;
           this.stats.stamina = sysUpdate.stamina;
-          this.stalker.notifyNoise(this.camera.position, GameConfig.NOISE.SPRINT_RADIUS + 8, this.camera.position);
+          this.emitNoise(this.camera.position, GameConfig.NOISE.SPRINT_RADIUS + 8, 92);
         } else {
           this.stats.stamina = sysUpdate.stamina;
+          if (_moveDir.lengthSq() > 0.001 && sysUpdate.noiseRadius > 0) {
+            this.emitNoise(this.camera.position, sysUpdate.noiseRadius, this.isCrouching ? 18 : 42);
+          }
         }
 
         // Apply AABB Sliding Collision Resolution against walls, furniture & closed doors
@@ -1931,13 +2011,7 @@ export class HorrorEngine {
 
         // Camera Bobbing
         this.bobTimer += dt * (speed * 2.2);
-        const baseCamY = this.stats.inCrawlspace
-          ? (this.camera.position.y < -6.0 ? -11.15 : (this.camera.position.y < -0.2 ? -0.9 : 1.05))
-          : (this.currentAct === 'Act3_AbyssalMine'
-              ? (this.isCrouching ? -11.0 : -10.3)
-              : (this.currentAct === 'Act2_Gothic'
-                  ? (this.isCrouching ? -4.15 : -3.5)
-                  : (this.isCrouching ? 1.05 : 1.7)));
+        const baseCamY = this.computeTargetCamY();
         this.camera.position.y = baseCamY + Math.sin(this.bobTimer) * 0.04;
 
         // Check Environmental Hazards
@@ -1947,7 +2021,9 @@ export class HorrorEngine {
               this.camera.position.x >= h.minX &&
               this.camera.position.x <= h.maxX &&
               this.camera.position.z >= h.minZ &&
-              this.camera.position.z <= h.maxZ
+              this.camera.position.z <= h.maxZ &&
+              (h.minY === undefined || this.camera.position.y >= h.minY) &&
+              (h.maxY === undefined || this.camera.position.y <= h.maxY)
             ) {
               if (h.type === 'glass' && !this.isCrouching) {
                 this.soundSynth.playGlassCrunch();
@@ -1973,10 +2049,10 @@ export class HorrorEngine {
                 this.stats.health = Math.max(0, this.stats.health - 20 * dt);
                 this.soundSynth.playPipeSteam();
                 this.hazardCooldownTimer = 0.5;
-              } else if (h.type === 'bonechime' && !this.isCrouching) {
+              } else if (h.type === 'bonechime' && !this.isCrouching && !h.extraData?.disarmed) {
                 // Bone-chime doorway trap (#30)
                 this.soundSynth.playBoneChime();
-                this.stalker.notifyNoise(this.camera.position, 26, this.camera.position);
+                this.emitNoise(this.camera.position, 26, 72);
                 this.hazardCooldownTimer = 1.5;
               }
             }
@@ -1984,13 +2060,7 @@ export class HorrorEngine {
         }
       } else {
         this.stats.stamina = Math.min(100, this.stats.stamina + 18 * dt);
-        const baseCamY = this.stats.inCrawlspace
-          ? (this.camera.position.y < -6.0 ? -11.15 : (this.camera.position.y < -0.2 ? -0.9 : 1.05))
-          : (this.currentAct === 'Act3_AbyssalMine'
-              ? (this.isCrouching ? -11.0 : -10.3)
-              : (this.currentAct === 'Act2_Gothic'
-                  ? (this.isCrouching ? -4.15 : -3.5)
-                  : (this.isCrouching ? 1.05 : 1.7)));
+        const baseCamY = this.computeTargetCamY();
         this.camera.position.y = THREE.MathUtils.damp(this.camera.position.y, baseCamY, 10, dt);
       }
     } else {
@@ -2106,12 +2176,13 @@ export class HorrorEngine {
     }
 
     // Analog VU Decibel Noise Meter (#48)
+    this.noiseSpikeDb = Math.max(0, this.noiseSpikeDb - 45 * dt);
     let decibels = 10;
     if (this.keys['KeyR']) decibels = 60;
     else if (this.isSprinting) decibels = 92;
     else if (this.isCrouching) decibels = 18;
     else if (_moveDir.lengthSq() > 0.001) decibels = 42;
-    this.stats.noiseLevelDb = decibels;
+    this.stats.noiseLevelDb = Math.max(decibels, Math.round(this.noiseSpikeDb));
 
     // Camera Orientation
     const euler = new THREE.Euler(this.pitch, this.yaw, 0, 'YXZ');
@@ -2472,6 +2543,14 @@ export class HorrorEngine {
   }
 
   private notifyState() {
+    if (this.activeChapterSession) {
+      this.stats.activeQuests = this.activeChapterSession.puzzles.getAllSteps().map((s) => ({
+        id: s.id,
+        label: s.label,
+        optional: s.optional,
+        completed: s.completed,
+      }));
+    }
     if (this.onStateChange) {
       this.onStateChange({ ...this.stats }, this.currentAct);
     }

@@ -22,7 +22,8 @@ export class LevelExpansion {
     hazardZones: HazardZone[],
     wallColliders: THREE.Box3[],
     doorColliders: Map<string, THREE.Box3>,
-    lights: THREE.Light[]
+    lights: THREE.Light[],
+    skipAct1: boolean = false
   ): ExpansionBuildResult {
     const addStatic = (mesh: THREE.Object3D) => {
       scene.add(mesh);
@@ -51,6 +52,17 @@ export class LevelExpansion {
     const crawlspaceZones: CrawlspaceZone[] = [];
     const mannequinMeshes: THREE.Mesh[] = [];
     const stormShutters: THREE.Mesh[] = [];
+
+    if (skipAct1) {
+      return {
+        crawlspaceZones,
+        subFloorDustEmitter: new THREE.Points(),
+        mannequinMeshes,
+        secretPassageGroup: new THREE.Group(),
+        dumbwaiterBox: new THREE.Group(),
+        stormShutters,
+      };
+    }
 
     // ==================== 1. CRAWLSPACE NETWORK (#1, #2, #4, #6, #7, #8, #10) ====================
     // Crawlway A: Foyer <-> Dining Parlor Wall-Stud Tunnel (width 1.2m, height 1.2m)

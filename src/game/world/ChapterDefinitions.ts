@@ -6,6 +6,7 @@
  */
 import { LevelAct } from '../systems/GameState';
 import { PuzzleStep, SpawnAnchor, PuzzleSystem } from '../systems/PuzzleSystem';
+import { ESTATE_ATMOSPHERE_ZONES } from './EstateLayout';
 
 export interface LoreNote {
   id: string;
@@ -17,7 +18,7 @@ export interface LoreNote {
 export interface RoomAtmosphereZone {
   id: string;
   name: string;
-  bounds: { minX: number; maxX: number; minZ: number; maxZ: number };
+  bounds: { minX: number; maxX: number; minZ: number; maxZ: number; minY?: number; maxY?: number };
   fogColor: number;
   fogDensity: number;
   ambientColor: number;
@@ -48,23 +49,102 @@ export const CHAPTER_1_MANIFEST: ChapterManifest = {
   introSubtitle: 'Restore generator power, unlock the cellar padlock, and escape into the crypt.',
   puzzles: [
     {
-      id: 'key_rusted_shed',
+      id: 'key_servants',
       type: 'item_chain',
-      label: 'Find the Rusted Shed Key',
+      label: "Find the Servants' Key (Ground Floor)",
       prerequisiteIds: [],
+    },
+    {
+      id: 'fuse_1',
+      type: 'item_chain',
+      label: 'Collect Fuse #1 (Basement Cold Storage)',
+      prerequisiteIds: [],
+    },
+    {
+      id: 'fuse_2',
+      type: 'item_chain',
+      label: 'Collect Fuse #2 (Ground Floor Dining Parlor)',
+      prerequisiteIds: [],
+    },
+    {
+      id: 'fuse_3',
+      type: 'item_chain',
+      label: 'Collect Fuse #3 (Floor 1 Library)',
+      prerequisiteIds: ['key_servants'],
+    },
+    {
+      id: 'fuse_4',
+      type: 'item_chain',
+      label: 'Collect Fuse #4 (Floor 2 Nursery)',
+      prerequisiteIds: ['key_servants'],
     },
     {
       id: 'fusebox_main',
       type: 'fuse_box',
-      label: 'Install Fuses into the Basement Breaker',
-      prerequisiteIds: ['key_rusted_shed'],
+      label: 'Restore Estate Power at Boiler Breaker (B1)',
+      prerequisiteIds: ['key_servants', 'fuse_1', 'fuse_2', 'fuse_3', 'fuse_4'],
+    },
+    {
+      id: 'note_code_1',
+      type: 'lore_note',
+      label: 'Find Crypt Code Half #1 (F2 Master Bedroom)',
+      prerequisiteIds: ['fusebox_main'],
+    },
+    {
+      id: 'note_code_2',
+      type: 'lore_note',
+      label: 'Find Crypt Code Half #2 (F3 Occult Study)',
+      prerequisiteIds: ['fusebox_main'],
     },
     {
       id: 'padlock_cellar',
       type: 'padlock',
-      label: 'Unlock the Cellar Exit Padlock (Code: 1974)',
-      prerequisiteIds: ['fusebox_main'],
+      label: 'Unlock the Crypt Padlock (B1 Threshold)',
+      prerequisiteIds: ['fusebox_main', 'note_code_1', 'note_code_2'],
       code: '1974',
+    },
+    // Optional Side Quests
+    {
+      id: 'key_brass_safe',
+      type: 'item_chain',
+      label: 'Optional: Find Brass Safe Key (F2 Trophy Hall)',
+      prerequisiteIds: [],
+      optional: true,
+    },
+    {
+      id: 'safe_f1_study',
+      type: 'item_chain',
+      label: 'Optional: Unlock Master Study Wall Safe (F1)',
+      prerequisiteIds: ['key_brass_safe'],
+      optional: true,
+    },
+    {
+      id: 'lore_b1_wine',
+      type: 'lore_note',
+      label: 'Optional: Read Cellar Ledger (B1)',
+      prerequisiteIds: [],
+      optional: true,
+    },
+    {
+      id: 'lore_gf_conservatory',
+      type: 'lore_note',
+      label: 'Optional: Read Botanist Journal (GF)',
+      prerequisiteIds: [],
+      optional: true,
+    },
+    {
+      id: 'lore_f1_guest',
+      type: 'lore_note',
+      label: 'Optional: Read Guest Diary (F1)',
+      prerequisiteIds: [],
+      optional: true,
+    },
+    {
+      id: 'lore_f3_bell',
+      type: 'lore_note',
+      label: 'Optional: Read Watchman Log (F3)',
+      prerequisiteIds: [],
+      optional: true,
     },
   ],
   loreNotes: [
@@ -89,26 +169,7 @@ export const CHAPTER_1_MANIFEST: ChapterManifest = {
     { id: 'study_shelf', x: 18.0, y: 1.5, z: 4.0 },
     { id: 'foyer_chest', x: -5.0, y: 1.2, z: 5.0 },
   ],
-  rooms: [
-    {
-      id: 'parlor',
-      name: 'Entry Parlor',
-      bounds: { minX: -18, maxX: 0, minZ: -18, maxZ: 16 },
-      fogColor: 0x0d0b0a,
-      fogDensity: 0.045,
-      ambientColor: 0x2a211b,
-      flickerIntensity: 0.15,
-    },
-    {
-      id: 'hallway',
-      name: 'Study & Kitchen Wing',
-      bounds: { minX: 0, maxX: 30, minZ: -20, maxZ: 16 },
-      fogColor: 0x090707,
-      fogDensity: 0.058,
-      ambientColor: 0x1d1614,
-      flickerIntensity: 0.45,
-    },
-  ],
+  rooms: ESTATE_ATMOSPHERE_ZONES,
   exitObjectiveId: 'padlock_cellar',
   hasMidChapterSetPiece: false,
 };

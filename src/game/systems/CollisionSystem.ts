@@ -4,8 +4,23 @@
  */
 import * as THREE from 'three';
 
+export interface StairRamp {
+  id: string;
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+  axis: 'x' | 'z';
+  startCoord: number;
+  endCoord: number;
+  startY: number;
+  endY: number;
+}
+
 export class CollisionSystem {
   private colliders: THREE.Box3[] = [];
+  private floorSurfaces: THREE.Box3[] = [];
+  private stairRamps: StairRamp[] = [];
   private raycaster = new THREE.Raycaster();
 
   public setColliders(boxes: THREE.Box3[]): void {
@@ -16,8 +31,63 @@ export class CollisionSystem {
     this.colliders.push(box);
   }
 
+  public setFloorSurfaces(surfaces: THREE.Box3[]): void {
+    this.floorSurfaces = surfaces;
+  }
+
+  public setStairRamps(ramps: StairRamp[]): void {
+    this.stairRamps = ramps;
+  }
+
   public clear(): void {
     this.colliders = [];
+    this.floorSurfaces = [];
+    this.stairRamps = [];
+  }
+
+  /**
+   * Returns the highest walkable floor or stair-ramp Y reachable from `currentFootY`
+   * within `maxStepUp`, or `null` if no surfaces are registered at `(x, z)`.
+   */
+  public getGroundY(
+    x: number,
+    z: number,
+    currentFootY: number,
+    maxStepUp = 0.75
+  ): number | null {
+    let bestY: number | null = null;
+
+    for (const ramp of this.stairRamps) {
+      if (x >= ramp.minX && x <= ramp.maxX && z >= ramp.minZ && z <= ramp.maxZ) {
+        const coord = ramp.axis === 'x' ? x : z;
+        const span = ramp.endCoord - ramp.startCoord;
+        const t = Math.abs(span) > 1e-5
+          ? THREE.MathUtils.clamp((coord - ramp.startCoord) / span, 0, 1)
+          : 0;
+        const rampY = THREE.MathUtils.lerp(ramp.startY, ramp.endY, t);
+        if (rampY <= currentFootY + maxStepUp) {
+          if (bestY === null || rampY > bestY) {
+            bestY = rampY;
+          }
+        }
+      }
+    }
+
+    for (const slab of this.floorSurfaces) {
+      if (
+        x >= slab.min.x &&
+        x <= slab.max.x &&
+        z >= slab.min.z &&
+        z <= slab.max.z &&
+        slab.max.y <= currentFootY + maxStepUp
+      ) {
+        if (bestY === null || slab.max.y > bestY) {
+          bestY = slab.max.y;
+        }
+      }
+    }
+
+    return bestY;
   }
 
   /**

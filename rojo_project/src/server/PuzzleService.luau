@@ -123,9 +123,22 @@ function PuzzleService.HandleInteraction(player: Player, payload: Types.Interact
         target:SetAttribute("IsActive", isActive)
         local decoyType = target:GetAttribute("DecoyType") or "decoy"
         print(string.format("[PuzzleService] %s decoy toggled: %s", tostring(decoyType), tostring(isActive)))
+        local snd = target:FindFirstChild("DecoySound") :: Sound?
+        if not snd then
+            snd = Instance.new("Sound")
+            snd.Name = "DecoySound"
+            snd.SoundId = GameConfig.SOUNDS.RadioMimic
+            snd.Volume = 0.9
+            snd.Looped = true
+            snd.RollOffMaxDistance = 65
+            snd.Parent = target
+        end
         if isActive then
+            snd:Play()
             local pos = if target:IsA("BasePart") then target.Position else target:GetPivot().Position
             StalkerAI.OnNoiseDetected(pos, 35, nil, "SoundDecoy")
+        else
+            snd:Stop()
         end
 
     -- Shortcut Latch interaction

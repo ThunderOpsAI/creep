@@ -3,6 +3,7 @@ import { SoundSynthesizer } from '../audio/SoundSynthesizer';
 import { InteractiveObject } from '../world/LevelBuilder';
 import { GameConfig } from '../config/GameConfig';
 import { StalkerStateMachine, StalkerSensoryInput, StalkerTickResult } from '../systems/StalkerStateMachine';
+import { EstateNavGraph } from '../world/EstateNavGraph';
 
 export type StalkerState = 'Patrol' | 'InvestigateNoise' | 'Stalk' | 'Chase' | 'SearchLastKnown' | 'Stunned' | 'Attack';
 
@@ -66,6 +67,10 @@ export class StalkerEntity {
   private whisperProximityTimer: number = 1.8;
   private wasBeingHunted: boolean = false;
   public readonly stateMachine = new StalkerStateMachine();
+  private navGraph = new EstateNavGraph();
+  private activePath: THREE.Vector3[] = [];
+  private pathRefreshTimer: number = 0;
+  private patrolTarget: THREE.Vector3 | null = null;
 
   public evaluateBehavior(input: StalkerSensoryInput): StalkerTickResult {
     return this.stateMachine.tick(input);
@@ -295,11 +300,19 @@ export class StalkerEntity {
     this.head.rotation.x = -0.4;
   }
 
-  public notifyNoise(noisePos: THREE.Vector3, radius: number, playerPos: THREE.Vector3) {
+  public static getFloorIndex(y: number): number {
+    return Math.round(y / 4.5);
+  }
+
+  public notifyNoise(noisePos: THREE.Vector3, radius: number, _playerPos: THREE.Vector3) {
     if (this.state === 'Chase' || this.isStunned) return;
 
+    const floorDiff = Math.abs(
+      StalkerEntity.getFloorIndex(this.group.position.y) - StalkerEntity.getFloorIndex(noisePos.y)
+    );
+    const effectiveRadius = radius * Math.pow(0.45, floorDiff);
     const dist = this.group.position.distanceTo(noisePos);
-    if (dist <= radius) {
+    if (dist <= effectiveRadius) {
       this.lastKnownPosition = noisePos.clone();
       this.state = 'InvestigateNoise';
     }
@@ -634,9 +647,15 @@ export class StalkerEntity {
       }
       return;
     } else { // Patrol
-      if (this.waypoints.length > 0) {
+      moveSpeed = this.getBasePatrolSpeed(chapter) * (this.stage === 1 ? 0.52 : 0.68) * (1.0 + this.rageTier * 0.08);
+      if (chapter === 1) {
+        if (!this.patrolTarget || this.group.position.distanceTo(this.patrolTarget) < 2.2) {
+          this.patrolTarget = this.navGraph.getFloorBiasedPatrolTarget(playerPos.y);
+          this.activePath = [];
+        }
+        targetPos = this.patrolTarget;
+      } else if (this.waypoints.length > 0) {
         targetPos = this.waypoints[this.currentWaypointIndex];
-        moveSpeed = this.getBasePatrolSpeed(chapter) * (this.stage === 1 ? 0.52 : 0.68) * (1.0 + this.rageTier * 0.08);
         if (this.group.position.distanceTo(targetPos) < 1.8) {
           this.currentWaypointIndex = (this.currentWaypointIndex + 1) % this.waypoints.length;
         }
@@ -670,8 +689,31 @@ export class StalkerEntity {
       }
     }
 
+    // Cross-floor A* steering for 5-floor Act 1 estate
+    let steerTarget = targetPos;
+    if (chapter === 1) {
+      this.pathRefreshTimer -= dt;
+      if (this.pathRefreshTimer <= 0 || this.activePath.length === 0) {
+        this.activePath = this.navGraph.findPath(this.group.position, targetPos);
+        this.pathRefreshTimer = 0.45;
+      }
+      while (
+        this.activePath.length > 1 &&
+        Math.hypot(
+          this.activePath[0].x - this.group.position.x,
+          this.activePath[0].z - this.group.position.z
+        ) < 1.2
+      ) {
+        this.activePath.shift();
+      }
+      if (this.activePath.length > 0) {
+        steerTarget = this.activePath[0];
+      }
+      this.group.position.y = THREE.MathUtils.damp(this.group.position.y, steerTarget.y, 10, dt);
+    }
+
     // Move toward target
-    const dir = new THREE.Vector3().subVectors(targetPos, this.group.position);
+    const dir = new THREE.Vector3().subVectors(steerTarget, this.group.position);
     dir.y = 0;
     if (dir.lengthSq() > 0.01) {
       dir.normalize();
@@ -684,7 +726,7 @@ export class StalkerEntity {
         const curZ = this.group.position.z;
         let nextX = desiredPos.x;
         let nextZ = desiredPos.z;
-        const minY = this.group.position.y;
+        const minY = this.group.position.y + 0.4;
         const maxY = this.group.position.y + 4.0;
 
         // Resolve X

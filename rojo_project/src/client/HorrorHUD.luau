@@ -255,8 +255,15 @@ function HorrorHUD.Init()
     objContainer.BackgroundTransparency = 0.35
     objContainer.BorderSizePixel = 1
     objContainer.BorderColor3 = Color3.fromRGB(70, 58, 45)
+    objContainer.Visible = false
     objContainer.Parent = gui
     challengeFrame = objContainer
+
+    UserInputService.InputBegan:Connect(function(input, gameProcessed)
+        if not gameProcessed and input.KeyCode == Enum.KeyCode.Tab and challengeFrame then
+            challengeFrame.Visible = not challengeFrame.Visible
+        end
+    end)
 
     local objText = Instance.new("TextLabel")
     objText.Name = "ObjectiveText"

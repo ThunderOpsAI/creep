@@ -58,6 +58,7 @@ export interface GameStats {
   isHoldingBreath: boolean;
   cameraFlashBulbs: number;
   throwableBottles: number;
+  activeQuests?: { id: string; label: string; optional?: boolean; completed: boolean }[];
   isZippoOn: boolean;
   laudanumVials: number;
   bandagesCount: number;

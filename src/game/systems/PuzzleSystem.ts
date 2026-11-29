@@ -12,6 +12,7 @@ export interface PuzzleStep {
   label: string;
   prerequisiteIds: string[];
   completed: boolean;
+  optional?: boolean;
   code?: string;
 }
 
@@ -66,6 +67,17 @@ export class PuzzleSystem {
     return Array.from(this.steps.values())
       .filter((s) => s.completed)
       .map((s) => s.id);
+  }
+
+  public getAllSteps(): PuzzleStep[] {
+    return Array.from(this.steps.values()).map((s) => ({ ...s }));
+  }
+
+  public getActiveObjectives(): PuzzleStep[] {
+    return Array.from(this.steps.values())
+      .filter((s) => !s.completed && this.canComplete(s.id).allowed)
+      .sort((a, b) => Number(Boolean(a.optional)) - Number(Boolean(b.optional)))
+      .map((s) => ({ ...s }));
   }
 
   /**

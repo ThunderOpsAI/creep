@@ -210,8 +210,26 @@ export const HorrorHUD: React.FC<HorrorHUDProps> = ({
 
           <div className="text-xs font-serif text-stone-200 mt-1 leading-snug">
             {currentAct === 'Act1_Appalachian' ? (
-              <div>
-                {!stats.isGeneratorRestored ? (
+              <div className="space-y-0.5">
+                {stats.activeQuests && stats.activeQuests.length > 0 ? (
+                  <>
+                    {stats.activeQuests
+                      .filter((q) => !q.completed && !q.optional)
+                      .slice(0, 2)
+                      .map((q) => (
+                        <div key={q.id} className="text-amber-100">• {q.label}</div>
+                      ))}
+                    {stats.activeQuests.every((q) => q.optional || q.completed) && (
+                      <div className="text-amber-300 font-bold">Cellar unsealed! Descend into Act II Catacombs.</div>
+                    )}
+                    {stats.activeQuests.some((q) => q.optional && !q.completed) && (
+                      <div className="text-[10px] font-mono text-stone-400">
+                        Side: {stats.activeQuests.filter((q) => q.optional && q.completed).length}/
+                        {stats.activeQuests.filter((q) => q.optional).length} completed
+                      </div>
+                    )}
+                  </>
+                ) : !stats.isGeneratorRestored ? (
                   <span>Collect 30A Fuses and restore Master Breaker ({stats.fusesCollected}/{stats.fusesRequired})</span>
                 ) : !stats.isPadlockUnlocked ? (
                   <span className="text-amber-200 font-mono">Power restored! Unlock 4-digit cellar padlock</span>

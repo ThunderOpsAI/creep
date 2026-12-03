@@ -53,6 +53,13 @@ export type DepthOfFieldPreset = {
     NearIntensity: number,
 }
 
+export type BloomPreset = {
+    Enabled: boolean,
+    Intensity: number,
+    Size: number,
+    Threshold: number,
+}
+
 export type DustMotesPreset = {
     Enabled: boolean,
     Rate: number,
@@ -68,6 +75,8 @@ export type AtmospherePresetBundle = {
     Atmosphere: AtmospherePreset,
     ColorCorrection: ColorCorrectionPreset,
     DepthOfField: DepthOfFieldPreset,
+    Bloom: BloomPreset,
+    VignetteIntensity: number,
     DustMotes: DustMotesPreset,
 }
 
@@ -111,6 +120,13 @@ AtmospherePresets.Presets = {
             InFocusRadius = 35,
             NearIntensity = 0.0,
         },
+        Bloom = {
+            Enabled = true,
+            Intensity = 0.35,
+            Size = 18,
+            Threshold = 1.2,
+        },
+        VignetteIntensity = 0.18,
         DustMotes = {
             Enabled = true,
             Rate = 10,
@@ -158,6 +174,13 @@ AtmospherePresets.Presets = {
             InFocusRadius = 22,
             NearIntensity = 0.0,
         },
+        Bloom = {
+            Enabled = true,
+            Intensity = 0.55,
+            Size = 22,
+            Threshold = 1.05,
+        },
+        VignetteIntensity = 0.34,
         DustMotes = {
             Enabled = true,
             Rate = 18,
@@ -205,6 +228,13 @@ AtmospherePresets.Presets = {
             InFocusRadius = 18,
             NearIntensity = 0.0,
         },
+        Bloom = {
+            Enabled = true,
+            Intensity = 0.72,
+            Size = 26,
+            Threshold = 0.95,
+        },
+        VignetteIntensity = 0.44,
         DustMotes = {
             Enabled = true,
             Rate = 24,
@@ -252,6 +282,13 @@ AtmospherePresets.Presets = {
             InFocusRadius = 15,
             NearIntensity = 0.0,
         },
+        Bloom = {
+            Enabled = true,
+            Intensity = 0.78,
+            Size = 28,
+            Threshold = 0.92,
+        },
+        VignetteIntensity = 0.50,
         DustMotes = {
             Enabled = true,
             Rate = 28,
@@ -299,6 +336,13 @@ AtmospherePresets.Presets = {
             InFocusRadius = 16,
             NearIntensity = 0.04,
         },
+        Bloom = {
+            Enabled = true,
+            Intensity = 1.05,
+            Size = 34,
+            Threshold = 0.85,
+        },
+        VignetteIntensity = 0.65,
         DustMotes = {
             Enabled = true,
             Rate = 32,
@@ -346,6 +390,13 @@ AtmospherePresets.Presets = {
             InFocusRadius = 14,
             NearIntensity = 0.06,
         },
+        Bloom = {
+            Enabled = true,
+            Intensity = 1.15,
+            Size = 36,
+            Threshold = 0.82,
+        },
+        VignetteIntensity = 0.75,
         DustMotes = {
             Enabled = true,
             Rate = 36,

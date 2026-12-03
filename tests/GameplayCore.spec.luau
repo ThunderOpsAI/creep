@@ -45,8 +45,10 @@ local mockPlayersService = {
 }
 
 local NoiseTypes = require("../src/shared/Core/NoiseTypes")
+local PacingConfig = require("../src/shared/Core/PacingConfig")
 local NoiseBus = require("../src/server/Gameplay/NoiseBus")
 local ObjectiveTracker = require("../src/server/Gameplay/ObjectiveTracker")
+local HuntDirector = require("../src/server/Gameplay/HuntDirector")
 
 -- Lightweight test runner
 local totalTests = 0
@@ -280,6 +282,200 @@ runTest("ObjectiveTracker rejects invalid payloads, duplicates, and out-of-order
     -- PlayerRemoving cleanup runs cleanly without throwing
     playerRemovingSignal:Fire(p1)
     assertTrue(ObjectiveTracker.GetSnapshot().CompletedIds["key_servants"] == true, "Shared progress preserved")
+end)
+
+-- ==================== 4. HUNT DIRECTOR & PACING TESTS ====================
+
+runTest("HuntDirector escalates from Stage 1 Haunting to Stage 2 ActiveHunt on fuse or timer", function()
+    local now = 100.0
+    NoiseBus.Reset()
+    ObjectiveTracker.Reset()
+    HuntDirector.Reset()
+
+    HuntDirector.Init({
+        PlayerCount = 1,
+        Clock = function()
+            return now
+        end,
+        PlayersService = mockPlayersService,
+    })
+
+    local snap0 = HuntDirector.GetDirectorSnapshot()
+    assertEqual(snap0.Stage, 1, "Starts in Stage 1")
+    assertEqual(snap0.StageName, "Haunting", "Stage 1 name is Haunting")
+
+    local p1 = { UserId = 11 }
+    local okKey, _, snapKey = HuntDirector.OnObjectiveCompleted(p1, "key_servants")
+    assertTrue(okKey, "Key objective completes")
+    assertEqual(snapKey.Stage, 1, "Key alone remains Stage 1")
+
+    local okFuse, _, snapFuse = HuntDirector.OnObjectiveCompleted(p1, "fuse_1")
+    assertTrue(okFuse, "First fuse completes")
+    assertEqual(snapFuse.Stage, 2, "First fuse escalates to Stage 2")
+    assertEqual(snapFuse.StageName, "ActiveHunt", "Stage 2 name is ActiveHunt")
+    assertEqual(snapFuse.EscalationReason, "FuseCollected", "Escalation reason is FuseCollected")
+
+    -- Also verify timer-based escalation
+    now = 200.0
+    NoiseBus.Reset()
+    ObjectiveTracker.Reset()
+    HuntDirector.Reset()
+    HuntDirector.Init({
+        PlayerCount = 2,
+        Clock = function()
+            return now
+        end,
+        PlayersService = mockPlayersService,
+    })
+    assertEqual(HuntDirector.GetDirectorSnapshot().Stage, 1, "Fresh session starts at Stage 1")
+    now = 200.0 + PacingConfig.STAGE_1_HAUNTING_MAX_SECONDS
+    local snapTimed = HuntDirector.GetDirectorSnapshot()
+    assertEqual(snapTimed.Stage, 2, "Timer expiry escalates to Stage 2")
+    assertEqual(snapTimed.EscalationReason, "StageTimerExpired", "Escalation reason is StageTimerExpired")
+end)
+
+runTest("HuntDirector EvaluateStalkerTarget uses NoiseBus attenuation and stage behavior rules", function()
+    local now = 50.0
+    NoiseBus.Reset()
+    ObjectiveTracker.Reset()
+    HuntDirector.Reset()
+
+    HuntDirector.Init({
+        PlayerCount = 1,
+        Clock = function()
+            return now
+        end,
+        PlayersService = mockPlayersService,
+    })
+
+    local stalkerPos = { X = 0, Y = 0, Z = 0 }
+
+    -- Quiet / no noise -> Patrol
+    local evalPatrol = HuntDirector.EvaluateStalkerTarget(stalkerPos)
+    assertEqual(evalPatrol.Mode, "Patrol", "No noise defaults to Patrol")
+    assertTrue(not evalPatrol.ShouldEngage, "ShouldEngage false during Patrol")
+
+    -- Stage 1 loud noise (80 dB at 5 studs -> 76.75 dB >= 75) -> Stalk (not lethal Chase)
+    NoiseBus.EmitNoise({ X = 5, Y = 0, Z = 0 }, 80, { UserId = 7 }, "Sprint")
+    local evalStage1 = HuntDirector.EvaluateStalkerTarget(stalkerPos)
+    assertEqual(evalStage1.Stage, 1, "Still Stage 1")
+    assertEqual(evalStage1.Mode, "Stalk", "Stage 1 classifies loud noise as Stalk")
+    assertTrue(evalStage1.ShouldEngage, "ShouldEngage true for Stalk")
+    assertEqual(evalStage1.Reason, "Sprint", "Preserves NoiseBus reason")
+
+    -- Escalate to Stage 2 via fuse_1 -> same noise now classifies as Chase
+    local p1 = { UserId = 7 }
+    assertTrue((HuntDirector.OnObjectiveCompleted(p1, "key_servants")))
+    assertTrue((HuntDirector.OnObjectiveCompleted(p1, "fuse_1")))
+
+    local evalStage2 = HuntDirector.EvaluateStalkerTarget(stalkerPos)
+    assertEqual(evalStage2.Stage, 2, "Escalated to Stage 2")
+    assertEqual(evalStage2.Mode, "Chase", "Stage 2 classifies loud noise as Chase")
+    assertTrue(evalStage2.TargetPos ~= nil, "TargetPos populated from NoiseBus")
+    assertNear((evalStage2.TargetPos :: any).X, 5, 0.001, "TargetPos X matches noise source")
+end)
+
+runTest("HuntDirector CrawlspaceVentKick rejects exploits, enforces cooldown, and cleans up on PlayerRemoving", function()
+    local now = 10.0
+    local ventRemote = {
+        OnServerEvent = createSignal(),
+    }
+    NoiseBus.Reset()
+    ObjectiveTracker.Reset()
+    HuntDirector.Reset()
+
+    HuntDirector.Init({
+        PlayerCount = 1,
+        Clock = function()
+            return now
+        end,
+        VentMaxDistanceStuds = 14,
+        VentCooldownSeconds = 1.5,
+        PlayersService = mockPlayersService,
+        VentKickRemoteEvent = ventRemote :: any,
+    })
+
+    local player1 = {
+        UserId = 55,
+        Character = { HumanoidRootPart = { Position = { X = 0, Y = 0, Z = 0 } } },
+    }
+
+    -- 1. Reject wrong instance / non-instance / non-vent
+    local resBadType = HuntDirector.ValidateVentKick(player1, "not_an_instance")
+    assertTrue(not resBadType.Allowed, "Rejects string target")
+    assertEqual(resBadType.ReasonCode, "INVALID_TARGET_TYPE", "Bad type reason")
+
+    local resWrongClass = HuntDirector.ValidateVentKick(player1, {
+        ClassName = "Folder",
+        Name = "CrawlspaceVent",
+        Position = { X = 2, Y = 0, Z = 0 },
+    })
+    assertTrue(not resWrongClass.Allowed, "Rejects non-BasePart/Model instance")
+    assertEqual(resWrongClass.ReasonCode, "INVALID_TARGET_TYPE", "Wrong class reason")
+
+    local resNotVent = HuntDirector.ValidateVentKick(player1, {
+        ClassName = "Part",
+        Name = "DiningTable",
+        Position = { X = 2, Y = 0, Z = 0 },
+    })
+    assertTrue(not resNotVent.Allowed, "Rejects part without CrawlspaceVent tag/attribute/name")
+    assertEqual(resNotVent.ReasonCode, "NOT_A_VENT", "Not a vent reason")
+
+    -- 2. Reject too far (> 14 studs)
+    local farVent = {
+        ClassName = "Part",
+        Name = "CellarGrate",
+        Attributes = { CrawlspaceVent = true },
+        Position = { X = 20, Y = 0, Z = 0 },
+    }
+    local resTooFar = HuntDirector.ValidateVentKick(player1, farVent)
+    assertTrue(not resTooFar.Allowed, "Rejects vent farther than 14 studs")
+    assertEqual(resTooFar.ReasonCode, "TOO_FAR", "Too far reason")
+
+    -- 3. Valid vent kick via RemoteEvent marks vent open & emits VentKick noise
+    local nearVent1 = {
+        ClassName = "Part",
+        Name = "CrawlspaceVent_North",
+        Attributes = { CrawlspaceVent = true, IsOpen = false },
+        Position = { X = 8, Y = 0, Z = 0 },
+    }
+    ventRemote.OnServerEvent:Fire(player1, nearVent1)
+    assertTrue(nearVent1.Attributes.IsOpen == true, "Valid remote vent kick marks vent open")
+    local loudestEv, _ = NoiseBus.GetRecentLoudestEvent({ X = 8, Y = 0, Z = 0 })
+    assertTrue(loudestEv ~= nil, "Valid vent kick emits noise to NoiseBus")
+    assertEqual((loudestEv :: any).Reason, "VentKick", "Emitted noise reason is VentKick")
+
+    -- 4. Reject already open vent (after cooldown)
+    now = 15.0
+    local resAlreadyOpen = HuntDirector.ValidateVentKick(player1, nearVent1)
+    assertTrue(not resAlreadyOpen.Allowed, "Rejects already-open vent")
+    assertEqual(resAlreadyOpen.ReasonCode, "ALREADY_OPEN", "Already open reason")
+
+    -- 5. Rate-limit second valid vent within cooldown
+    local nearVent2 = {
+        ClassName = "Part",
+        Name = "CrawlspaceVent_South",
+        Attributes = { CrawlspaceVent = true, IsOpen = false },
+        Position = { X = 6, Y = 0, Z = 0 },
+    }
+    local resAllowed2 = HuntDirector.ValidateVentKick(player1, nearVent2)
+    assertTrue(resAllowed2.Allowed, "Second vent allowed after cooldown")
+
+    now = 15.5
+    local nearVent3 = {
+        ClassName = "Part",
+        Name = "CrawlspaceVent_East",
+        Attributes = { CrawlspaceVent = true, IsOpen = false },
+        Position = { X = 4, Y = 0, Z = 0 },
+    }
+    local resRateLimited = HuntDirector.ValidateVentKick(player1, nearVent3)
+    assertTrue(not resRateLimited.Allowed, "Rate-limits second vent kick within 1.5s")
+    assertEqual(resRateLimited.ReasonCode, "RATE_LIMITED", "Rate limited reason")
+
+    -- 6. PlayerRemoving clears per-player cooldown
+    playerRemovingSignal:Fire(player1)
+    local resAfterLeave = HuntDirector.ValidateVentKick(player1, nearVent3)
+    assertTrue(resAfterLeave.Allowed, "PlayerRemoving resets per-player vent kick cooldown")
 end)
 
 print(string.format("\nGameplayCore.spec.luau: %d/%d tests passed.", passedTests, totalTests))

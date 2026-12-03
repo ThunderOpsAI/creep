@@ -1,0 +1,164 @@
+--!strict
+--[[
+    PacingConfig.luau
+    Pure Luau pacing rules, stage escalation thresholds, noise classification,
+    and vent-kick validation constants for CRAWLSPACE: Appalachian Gothic Horror.
+    Architecture: Rojo Shared Module (ReplicatedStorage.Shared.Core.PacingConfig)
+]]
+
+local NoiseTypes = if script ~= nil
+    then require(script.Parent.NoiseTypes)
+    else require("./NoiseTypes")
+
+export type HuntStage = number
+export type StageName = "Haunting" | "ActiveHunt"
+export type StalkerBehaviorMode = "Patrol" | "Stalk" | "InvestigateNoise" | "Chase"
+export type EscalationReason =
+    | "Initial"
+    | "FuseCollected"
+    | "StageTimerExpired"
+    | "CriticalNoise"
+    | "ManualOverride"
+
+export type StageRule = {
+    Stage: HuntStage,
+    Name: StageName,
+    MinNoiseDbToInvestigate: number,
+    MinNoiseDbToChase: number,
+    SpeedMultiplier: number,
+    HearingMultiplier: number,
+    AllowLethalChase: boolean,
+}
+
+export type VentKickRules = {
+    MaxDistanceStuds: number,
+    CooldownSeconds: number,
+    NoiseDb: number,
+    RequiredTagOrAttribute: string,
+    AllowedNameSubstring: string,
+}
+
+export type DirectorSnapshot = {
+    Stage: HuntStage,
+    StageName: StageName,
+    EscalationReason: EscalationReason,
+    ElapsedSeconds: number,
+    StageElapsedSeconds: number,
+    ObjectivesCompleted: number,
+    FusesCompleted: number,
+    FusesRequired: number,
+    SealsCompleted: number,
+    SealsRequired: number,
+    IsMainEscapeReady: boolean,
+    ActiveNoiseDb: number,
+    RecommendedMode: StalkerBehaviorMode,
+}
+
+export type TargetEvaluation = {
+    Mode: StalkerBehaviorMode,
+    TargetPos: NoiseTypes.Vec3Like?,
+    EffectiveDb: number,
+    Reason: NoiseTypes.NoiseReason?,
+    SourceUserId: number?,
+    Stage: HuntStage,
+    ShouldEngage: boolean,
+}
+
+export type VentKickValidationResult = {
+    Allowed: boolean,
+    ReasonCode: string,
+    Position: NoiseTypes.Vec3Like?,
+}
+
+local PacingConfig = {}
+
+PacingConfig.STAGE_1_HAUNTING_MAX_SECONDS = 45.0
+PacingConfig.STAGE_1_FUSE_ESCALATION_THRESHOLD = 1
+PacingConfig.STAGE_1_CRITICAL_NOISE_DB = 95.0
+
+PacingConfig.STAGES = {
+    [1] = {
+        Stage = 1,
+        Name = "Haunting",
+        MinNoiseDbToInvestigate = 22.0,
+        MinNoiseDbToChase = 75.0,
+        SpeedMultiplier = 0.85,
+        HearingMultiplier = 0.85,
+        AllowLethalChase = false,
+    },
+    [2] = {
+        Stage = 2,
+        Name = "ActiveHunt",
+        MinNoiseDbToInvestigate = 15.0,
+        MinNoiseDbToChase = 45.0,
+        SpeedMultiplier = 1.0,
+        HearingMultiplier = 1.15,
+        AllowLethalChase = true,
+    },
+} :: { [HuntStage]: StageRule }
+
+PacingConfig.VENT_KICK = {
+    MaxDistanceStuds = 14.0,
+    CooldownSeconds = 1.5,
+    NoiseDb = 65.0,
+    RequiredTagOrAttribute = "CrawlspaceVent",
+    AllowedNameSubstring = "vent",
+} :: VentKickRules
+
+function PacingConfig.GetStageRule(stage: HuntStage): StageRule
+    if stage == 2 then
+        return PacingConfig.STAGES[2]
+    end
+    return PacingConfig.STAGES[1]
+end
+
+function PacingConfig.GetStageName(stage: HuntStage): StageName
+    return PacingConfig.GetStageRule(stage).Name
+end
+
+function PacingConfig.ShouldEscalateToStage2(
+    currentStage: HuntStage,
+    fusesCompleted: number,
+    elapsedSeconds: number,
+    loudestNoiseDb: number?
+): (boolean, EscalationReason)
+    if currentStage >= 2 then
+        return false, "Initial"
+    end
+
+    if NoiseTypes.IsFiniteNumber(fusesCompleted) and fusesCompleted >= PacingConfig.STAGE_1_FUSE_ESCALATION_THRESHOLD then
+        return true, "FuseCollected"
+    end
+
+    if NoiseTypes.IsFiniteNumber(elapsedSeconds) and elapsedSeconds >= PacingConfig.STAGE_1_HAUNTING_MAX_SECONDS then
+        return true, "StageTimerExpired"
+    end
+
+    if loudestNoiseDb ~= nil and NoiseTypes.IsFiniteNumber(loudestNoiseDb) and loudestNoiseDb >= PacingConfig.STAGE_1_CRITICAL_NOISE_DB then
+        return true, "CriticalNoise"
+    end
+
+    return false, "Initial"
+end
+
+function PacingConfig.ClassifyNoiseBehavior(stage: HuntStage, effectiveDb: number): StalkerBehaviorMode
+    if not NoiseTypes.IsFiniteNumber(effectiveDb) or effectiveDb <= 0 then
+        return "Patrol"
+    end
+
+    local rule = PacingConfig.GetStageRule(stage)
+    if effectiveDb < rule.MinNoiseDbToInvestigate then
+        return "Patrol"
+    end
+
+    if effectiveDb >= rule.MinNoiseDbToChase then
+        if rule.AllowLethalChase then
+            return "Chase"
+        end
+        return "Stalk"
+    end
+
+    return "InvestigateNoise"
+end
+
+return PacingConfig

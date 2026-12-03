@@ -1,0 +1,288 @@
+--!strict
+--[[
+    GameplayCore.spec.luau
+    Runnable unit tests for NoiseTypes, NoiseBus, and ObjectiveTracker.
+    Executes directly via standalone `luau tests/GameplayCore.spec.luau`
+    with a minimal Roblox service shim, and is also compatible with TestEZ-style suites.
+]]
+
+type Signal = {
+    Connect: (self: Signal, fn: (...any) -> ()) -> { Disconnect: (self: any) -> () },
+    Fire: (self: Signal, ...any) -> (),
+}
+
+local function createSignal(): Signal
+    local listeners: { (...any) -> () } = {}
+    local signal = {} :: any
+
+    function signal:Connect(fn: (...any) -> ())
+        table.insert(listeners, fn)
+        local conn = {}
+        function conn:Disconnect()
+            for i, cb in ipairs(listeners) do
+                if cb == fn then
+                    table.remove(listeners, i)
+                    break
+                end
+            end
+        end
+        return conn
+    end
+
+    function signal:Fire(...: any)
+        local snapshot = table.clone(listeners)
+        for _, fn in ipairs(snapshot) do
+            fn(...)
+        end
+    end
+
+    return signal :: Signal
+end
+
+local playerRemovingSignal = createSignal()
+local mockPlayersService = {
+    PlayerRemoving = playerRemovingSignal,
+}
+
+local NoiseTypes = require("../src/shared/Core/NoiseTypes")
+local NoiseBus = require("../src/server/Gameplay/NoiseBus")
+local ObjectiveTracker = require("../src/server/Gameplay/ObjectiveTracker")
+
+-- Lightweight test runner
+local totalTests = 0
+local passedTests = 0
+local failures: { string } = {}
+
+local function assertTrue(cond: boolean, msg: string)
+    if not cond then
+        error(msg, 2)
+    end
+end
+
+local function assertEqual(actual: any, expected: any, msg: string)
+    if actual ~= expected then
+        error(string.format("%s (expected %s, got %s)", msg, tostring(expected), tostring(actual)), 2)
+    end
+end
+
+local function assertNear(actual: number, expected: number, eps: number, msg: string)
+    if math.abs(actual - expected) > eps then
+        error(string.format("%s (expected %.4f +/- %.4f, got %.4f)", msg, expected, eps, actual), 2)
+    end
+end
+
+local function runTest(name: string, fn: () -> ())
+    totalTests += 1
+    local ok, err = pcall(fn)
+    if ok then
+        passedTests += 1
+        print(string.format("[PASS] %s", name))
+    else
+        table.insert(failures, string.format("[FAIL] %s: %s", name, tostring(err)))
+        print(string.format("[FAIL] %s: %s", name, tostring(err)))
+    end
+end
+
+-- ==================== 1. NOISE TYPES & ATTENUATION TESTS ====================
+
+runTest("NoiseTypes.GetFloorIndex maps Y heights to floor indices", function()
+    assertEqual(NoiseTypes.GetFloorIndex(-14), -1, "B1 floor index")
+    assertEqual(NoiseTypes.GetFloorIndex(0), 0, "GF floor index")
+    assertEqual(NoiseTypes.GetFloorIndex(14), 1, "F1 floor index")
+    assertEqual(NoiseTypes.GetFloorIndex(28), 2, "F2 floor index")
+end)
+
+runTest("NoiseTypes.ComputeAttenuatedNoise applies distance and floor attenuation", function()
+    local listener = { X = 0, Y = 0, Z = 0 }
+    -- Same floor, 10 studs away: 60 * 1.0 - 10 * 0.65 = 53.5
+    local sameFloor = NoiseTypes.ComputeAttenuatedNoise({ X = 10, Y = 0, Z = 0 }, listener, 60)
+    assertNear(sameFloor, 53.5, 0.001, "Same-floor attenuation")
+
+    -- 1 floor above (Y=14), X=0, Z=0: dist=14, floorFactor=0.45 -> 60*0.45 - 14*0.65 = 27 - 9.1 = 17.9
+    local oneFloorUp = NoiseTypes.ComputeAttenuatedNoise({ X = 0, Y = 14, Z = 0 }, listener, 60)
+    assertNear(oneFloorUp, 17.9, 0.001, "One-floor attenuation")
+
+    -- 2 floors above (Y=28): dist=28, floorFactor=0.2025 -> 60*0.2025 - 28*0.65 = 12.15 - 18.2 < 0 -> clamped to 0
+    local twoFloorsUp = NoiseTypes.ComputeAttenuatedNoise({ X = 0, Y = 28, Z = 0 }, listener, 60)
+    assertEqual(twoFloorsUp, 0, "Two-floor attenuation clamps to 0")
+end)
+
+runTest("NoiseTypes.IsValidObjectiveId validates known and unknown IDs", function()
+    assertTrue(NoiseTypes.IsValidObjectiveId("key_servants"), "Valid key_servants")
+    assertTrue(NoiseTypes.IsValidObjectiveId("fuse_1"), "Valid fuse_1")
+    assertTrue(NoiseTypes.IsValidObjectiveId("breaker_main"), "Valid breaker_main")
+    assertTrue(NoiseTypes.IsValidObjectiveId("seal_4"), "Valid seal_4")
+    assertTrue(NoiseTypes.IsValidObjectiveId("ritual_altar"), "Valid ritual_altar")
+    assertTrue(not NoiseTypes.IsValidObjectiveId("unknown_id"), "Rejects unknown string")
+    assertTrue(not NoiseTypes.IsValidObjectiveId(""), "Rejects empty string")
+    assertTrue(not NoiseTypes.IsValidObjectiveId(123), "Rejects number")
+    assertTrue(not NoiseTypes.IsValidObjectiveId(nil), "Rejects nil")
+end)
+
+-- ==================== 2. NOISE BUS TESTS ====================
+
+runTest("NoiseBus ranks GetRecentLoudestEvent by attenuated dB for listener", function()
+    local now = 100.0
+    NoiseBus.Reset()
+    NoiseBus.Init({
+        Clock = function()
+            return now
+        end,
+        PlayersService = mockPlayersService,
+    })
+
+    -- Loud sound 2 floors away (90 dB * 0.2025 - 28*0.65 = 18.225 - 18.2 = 0.025 dB)
+    NoiseBus.EmitNoise({ X = 0, Y = 28, Z = 0 }, 90, nil, "SoundDecoy")
+    -- Moderate sound on same floor (50 dB - 10*0.65 = 43.5 dB)
+    NoiseBus.EmitNoise({ X = 10, Y = 0, Z = 0 }, 50, nil, "Sprint")
+
+    local loudest, effectiveDb = NoiseBus.GetRecentLoudestEvent({ X = 0, Y = 0, Z = 0 })
+    assertTrue(loudest ~= nil, "Should find loudest event")
+    assertEqual((loudest :: any).Reason, "Sprint", "Same-floor Sprint beats attenuated 2-floor decoy")
+    assertNear(effectiveDb, 43.5, 0.001, "Effective dB matches attenuated value")
+end)
+
+runTest("NoiseBus enforces RemoteEvent rate-limiting, payload validation, and PlayerRemoving cleanup", function()
+    local now = 10.0
+    local mockRemote = {
+        OnServerEvent = createSignal(),
+    }
+    NoiseBus.Reset()
+    NoiseBus.Init({
+        Clock = function()
+            return now
+        end,
+        RateLimitSeconds = 0.25,
+        NoiseRemoteEvent = mockRemote :: any,
+        PlayersService = mockPlayersService,
+    })
+
+    local player1 = {
+        UserId = 101,
+        Character = { HumanoidRootPart = { Position = { X = 0, Y = 0, Z = 0 } } },
+    }
+
+    -- Invalid payloads should be ignored
+    mockRemote.OnServerEvent:Fire(player1, "not_a_vec3", 50, "Sprint")
+    mockRemote.OnServerEvent:Fire(player1, { X = 0, Y = 0, Z = 0 }, -10, "Sprint")
+    mockRemote.OnServerEvent:Fire(player1, { X = 0, Y = 0, Z = 0 }, 50, "InvalidReason")
+    mockRemote.OnServerEvent:Fire(player1, { X = 500, Y = 0, Z = 0 }, 50, "Sprint") -- too far from player
+    local evNone, _ = NoiseBus.GetRecentLoudestEvent()
+    assertTrue(evNone == nil, "Invalid client payloads should not emit noise")
+
+    -- Valid payload emits & caps client dB at 85
+    mockRemote.OnServerEvent:Fire(player1, { X = 2, Y = 0, Z = 0 }, 110, "Sprint")
+    local ev1, db1 = NoiseBus.GetRecentLoudestEvent()
+    assertTrue(ev1 ~= nil, "Valid client payload emits")
+    assertEqual(db1, 85, "Client dB is clamped to server max")
+
+    -- Immediate second call within 0.25s is rate-limited
+    now = 10.1
+    mockRemote.OnServerEvent:Fire(player1, { X = 2, Y = 0, Z = 0 }, 70, "Walk")
+    local ev2, _ = NoiseBus.GetRecentLoudestEvent()
+    assertEqual((ev2 :: any).Reason, "Sprint", "Rate-limited second event should be dropped")
+
+    -- PlayerRemoving clears rate limit state
+    playerRemovingSignal:Fire(player1)
+    mockRemote.OnServerEvent:Fire(player1, { X = 2, Y = 0, Z = 0 }, 86, "DoorToggle")
+    local ev3, _ = NoiseBus.GetRecentLoudestEvent()
+    assertEqual((ev3 :: any).Reason, "DoorToggle", "PlayerRemoving resets rate-limit state")
+end)
+
+-- ==================== 3. OBJECTIVE TRACKER TESTS ====================
+
+runTest("ObjectiveTracker Solo mode scales to 2 fuses and 2 seals", function()
+    ObjectiveTracker.Reset()
+    ObjectiveTracker.Init(1, { PlayersService = mockPlayersService })
+    local p1 = { UserId = 1 }
+
+    local snap0 = ObjectiveTracker.GetSnapshot()
+    assertTrue(snap0.IsSolo, "Solo flag true")
+    assertEqual(snap0.FusesRequired, 2, "Solo requires 2 fuses")
+    assertEqual(snap0.SealsRequired, 2, "Solo requires 2 seals")
+
+    assertTrue((ObjectiveTracker.CompleteObjective(p1, "key_servants")))
+    assertTrue((ObjectiveTracker.CompleteObjective(p1, "fuse_1")))
+    assertTrue((ObjectiveTracker.CompleteObjective(p1, "fuse_2")))
+    assertTrue((ObjectiveTracker.CompleteObjective(p1, "breaker_main")))
+    assertTrue((ObjectiveTracker.CompleteObjective(p1, "seal_1")))
+    assertTrue((ObjectiveTracker.CompleteObjective(p1, "seal_2")))
+    assertTrue((ObjectiveTracker.CompleteObjective(p1, "ritual_altar")))
+
+    local snapEnd = ObjectiveTracker.GetSnapshot()
+    assertTrue(snapEnd.IsMainEscapeReady, "Solo escape ready after 2 fuses, breaker, 2 seals, ritual")
+end)
+
+runTest("ObjectiveTracker Co-op mode scales to 3 fuses and 4 seals", function()
+    ObjectiveTracker.Reset()
+    ObjectiveTracker.Init(3, { PlayersService = mockPlayersService })
+    local p1 = { UserId = 1 }
+    local p2 = { UserId = 2 }
+
+    local snap0 = ObjectiveTracker.GetSnapshot()
+    assertTrue(not snap0.IsSolo, "Co-op flag false")
+    assertEqual(snap0.FusesRequired, 3, "Co-op requires 3 fuses")
+    assertEqual(snap0.SealsRequired, 4, "Co-op requires 4 seals")
+
+    assertTrue((ObjectiveTracker.CompleteObjective(p1, "key_servants")))
+    assertTrue((ObjectiveTracker.CompleteObjective(p1, "fuse_1")))
+    assertTrue((ObjectiveTracker.CompleteObjective(p2, "fuse_2")))
+
+    -- Breaker must reject with only 2 fuses in Co-op
+    local okBreakerEarly, reasonBreaker = ObjectiveTracker.CompleteObjective(p1, "breaker_main")
+    assertTrue(not okBreakerEarly, "Co-op breaker rejects with 2 fuses")
+    assertEqual(reasonBreaker, "FUSES_INCOMPLETE", "Rejection reason is FUSES_INCOMPLETE")
+
+    -- Complete 3rd fuse -> breaker unlocks
+    assertTrue((ObjectiveTracker.CompleteObjective(p2, "fuse_3")))
+    assertTrue((ObjectiveTracker.CompleteObjective(p1, "breaker_main")))
+
+    -- Complete 2 seals -> ritual must still reject in Co-op
+    assertTrue((ObjectiveTracker.CompleteObjective(p1, "seal_1")))
+    assertTrue((ObjectiveTracker.CompleteObjective(p2, "seal_2")))
+    local okRitualEarly, reasonRitual = ObjectiveTracker.CompleteObjective(p1, "ritual_altar")
+    assertTrue(not okRitualEarly, "Co-op ritual rejects with 2 seals")
+    assertEqual(reasonRitual, "SEALS_INCOMPLETE", "Rejection reason is SEALS_INCOMPLETE")
+
+    -- Complete remaining 2 seals -> ritual succeeds
+    assertTrue((ObjectiveTracker.CompleteObjective(p1, "seal_3")))
+    assertTrue((ObjectiveTracker.CompleteObjective(p2, "seal_4")))
+    assertTrue((ObjectiveTracker.CompleteObjective(p2, "ritual_altar")))
+    assertTrue(ObjectiveTracker.GetSnapshot().IsMainEscapeReady, "Co-op escape ready")
+end)
+
+runTest("ObjectiveTracker rejects invalid payloads, duplicates, and out-of-order DAG steps", function()
+    ObjectiveTracker.Reset()
+    ObjectiveTracker.Init(2, { PlayersService = mockPlayersService })
+    local p1 = { UserId = 42 }
+
+    local okNilPlayer, errPlayer = ObjectiveTracker.CompleteObjective(nil, "key_servants")
+    assertTrue(not okNilPlayer, "Rejects nil player")
+    assertEqual(errPlayer, "INVALID_PLAYER", "Player error code")
+
+    local okBadId, errBadId = ObjectiveTracker.CompleteObjective(p1, { bad = true })
+    assertTrue(not okBadId, "Rejects non-string ID")
+    assertEqual(errBadId, "INVALID_OBJECTIVE_ID", "Invalid ID error code")
+
+    local okUnknownId, errUnknown = ObjectiveTracker.CompleteObjective(p1, "hack_win_game")
+    assertTrue(not okUnknownId, "Rejects unknown ID")
+    assertEqual(errUnknown, "INVALID_OBJECTIVE_ID", "Unknown ID error code")
+
+    local okPrereq, errPrereq = ObjectiveTracker.CompleteObjective(p1, "fuse_1")
+    assertTrue(not okPrereq, "Rejects fuse_1 before key_servants")
+    assertEqual(errPrereq, "PREREQUISITES_NOT_MET", "Prereq error code")
+
+    assertTrue((ObjectiveTracker.CompleteObjective(p1, "key_servants")))
+    local okDup, errDup = ObjectiveTracker.CompleteObjective(p1, "key_servants")
+    assertTrue(not okDup, "Rejects duplicate completion")
+    assertEqual(errDup, "ALREADY_COMPLETED", "Duplicate error code")
+
+    -- PlayerRemoving cleanup runs cleanly without throwing
+    playerRemovingSignal:Fire(p1)
+    assertTrue(ObjectiveTracker.GetSnapshot().CompletedIds["key_servants"] == true, "Shared progress preserved")
+end)
+
+print(string.format("\nGameplayCore.spec.luau: %d/%d tests passed.", passedTests, totalTests))
+if #failures > 0 then
+    error("Test failures:\n" .. table.concat(failures, "\n"))
+end

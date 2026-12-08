@@ -17,12 +17,19 @@ local FlashlightClient = require(script.FlashlightClient)
 local HidingClient = require(script.HidingClient)
 local SanityAndJumpscareClient = require(script.SanityAndJumpscareClient)
 local HorrorHUD = require(script.HorrorHUD)
+local AtmosphereController = require(script.Visuals.AtmosphereController)
+local ObjectivePanelUI = require(script.UI.ObjectivePanelUI)
+local CameraAndAudioFeel = require(script.Feel.CameraAndAudioFeel)
 
 -- Mount VHS Found-Footage Case File Loading Screen
 LoadingScreen.Mount()
 
 -- Boot client modules
+AtmosphereController.Init()
+AtmosphereController.SetAct("Lobby")
 HorrorHUD.Init()
+ObjectivePanelUI.Init()
+CameraAndAudioFeel.Init()
 FirstPersonController.Init()
 FlashlightClient.Init()
 HidingClient.Init()

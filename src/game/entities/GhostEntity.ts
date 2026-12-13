@@ -13,6 +13,8 @@ export interface GhostUpdateResult {
   spawnedPan: number | null;
   vanishedOnApproachPan: number | null;
   activeCount: number;
+  mimicDoorKnock?: boolean;
+  phantomStalkerSilhouette?: boolean;
 }
 
 interface ActiveGhost {
@@ -113,6 +115,9 @@ export class GhostHallucinationManager {
     const tickRate = 0.65 + combinedDrive * 2.6;
     this.spawnCooldown -= dt * tickRate;
 
+    let mimicDoorKnock = false;
+    let phantomStalkerSilhouette = false;
+
     if (this.spawnCooldown <= 0 && !isHiding && this.ghosts.length < this.maxGhosts) {
       // Even at low stress there's a random chance; very frequent when stress/low-battery is high
       const spawnChance = 0.28 + combinedDrive * 0.7;
@@ -120,6 +125,10 @@ export class GhostHallucinationManager {
         const pan = this.trySpawnGhost(act, playerPos, cameraDir, combinedDrive, wallColliders);
         if (pan !== null) {
           spawnedPan = pan;
+          if (combinedDrive > 0.55) {
+            mimicDoorKnock = Math.random() < 0.45;
+            phantomStalkerSilhouette = Math.random() < 0.5;
+          }
         }
       }
       // Next check interval: ~18-28s calm, ~5-9s panicked/low-battery
@@ -211,6 +220,8 @@ export class GhostHallucinationManager {
       spawnedPan,
       vanishedOnApproachPan,
       activeCount: this.ghosts.length,
+      mimicDoorKnock,
+      phantomStalkerSilhouette,
     };
   }
 

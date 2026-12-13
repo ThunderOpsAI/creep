@@ -49,6 +49,25 @@ function PuzzleService.Init()
         end
     end)
 
+    -- Co-op Squad Radio Ping Broadcast (#118)
+    local coopPingEvent = Net.ServerGetEvent("CoopPing")
+    coopPingEvent.OnServerEvent:Connect(function(player, label: any, floorTag: any)
+        if typeof(label) ~= "string" then
+            return
+        end
+        local safeFloor = if typeof(floorTag) == "string" then floorTag else "Estate"
+        local pos = Vector3.zero
+        if player.Character and player.Character:FindFirstChild("HumanoidRootPart") then
+            pos = (player.Character.HumanoidRootPart :: BasePart).Position
+        end
+        Net.FireAllClients("CoopPing", {
+            Sender = player.Name,
+            Label = label,
+            Floor = safeFloor,
+            Position = pos,
+        })
+    end)
+
     ProximityPromptService.PromptTriggered:Connect(function(prompt, player)
         local target = prompt.Parent
         local interactionType = prompt:GetAttribute("InteractionType")
@@ -123,22 +142,9 @@ function PuzzleService.HandleInteraction(player: Player, payload: Types.Interact
         target:SetAttribute("IsActive", isActive)
         local decoyType = target:GetAttribute("DecoyType") or "decoy"
         print(string.format("[PuzzleService] %s decoy toggled: %s", tostring(decoyType), tostring(isActive)))
-        local snd = target:FindFirstChild("DecoySound") :: Sound?
-        if not snd then
-            snd = Instance.new("Sound")
-            snd.Name = "DecoySound"
-            snd.SoundId = GameConfig.SOUNDS.RadioMimic
-            snd.Volume = 0.9
-            snd.Looped = true
-            snd.RollOffMaxDistance = 65
-            snd.Parent = target
-        end
         if isActive then
-            snd:Play()
             local pos = if target:IsA("BasePart") then target.Position else target:GetPivot().Position
             StalkerAI.OnNoiseDetected(pos, 35, nil, "SoundDecoy")
-        else
-            snd:Stop()
         end
 
     -- Shortcut Latch interaction
@@ -283,9 +289,18 @@ function PuzzleService.HandleInteraction(player: Player, payload: Types.Interact
         Net.FireAllClients("GameStateSync", session)
         print("[PuzzleService] Heavy catacombs gate lever pulled!")
 
-    -- Perk Workbench (#46)
+    -- Perk Workbench (#39/#46)
     elseif payload.InteractionType == "PerkWorkbench" then
-        local perks: { Types.SurvivalPerk } = { "TunnelRat", "GreasedHinges", "Eveready", "IronNerves" }
+        local perks: { Types.SurvivalPerk } = {
+            "TunnelRat",
+            "GreasedHinges",
+            "Eveready",
+            "IronNerves",
+            "SilentSoles",
+            "SteadyHands",
+            "Hoarder",
+            "Bloodhound",
+        }
         local stats = session.Players[player.UserId]
         if stats then
             local currentIdx = 0
@@ -359,11 +374,77 @@ function PuzzleService.HandleInteraction(player: Player, payload: Types.Interact
             local charged = session.MineGeneratorsCharged or 0
             local required = session.MineGeneratorsRequired or 3
             if charged >= required then
-                print("[PuzzleService] EXTRACTION ELEVATOR ACTIVATED! VICTORY!")
-                GameManager.TransitionToAct("Victory")
+                if target:GetAttribute("HoldoutComplete") == true then
+                    print("[PuzzleService] EXTRACTION ELEVATOR ACTIVATED! VICTORY!")
+                    GameManager.TransitionToAct("Victory")
+                elseif target:GetAttribute("HoldoutStarted") ~= true then
+                    target:SetAttribute("HoldoutStarted", true)
+                    local holdSec = GameConfig.ACT3.ExtractionHoldoutSeconds or 30
+                    Net.FireClient(player, "ShowLoreNote", string.format("EXTRACTION LIFT CALLED! Hold out for %d seconds while the cage descends!", holdSec))
+                    if player.Character and player.Character:FindFirstChild("HumanoidRootPart") then
+                        local root = player.Character.HumanoidRootPart :: BasePart
+                        StalkerAI.OnNoiseDetected(root.Position, 55, player, "BreakerToggle")
+                    end
+                    task.delay(holdSec, function()
+                        target:SetAttribute("HoldoutComplete", true)
+                        Net.FireAllClients("GameStateSync", session)
+                    end)
+                else
+                    Net.FireClient(player, "ShowLoreNote", "The Surface Extraction Lift is descending — hold your ground!")
+                end
             else
                 Net.FireClient(player, "ShowLoreNote", string.format("The Extraction Elevator lacks power. Charge all Mine Generators first (%d/%d).", charged, required))
             end
+        end
+
+    -- Phase 12 World Interactions (#81, #82, #83, #85, #88, #96)
+    elseif payload.InteractionType == "Gramophone" then
+        target:SetAttribute("IsPlaying", true)
+        local pos = if target:IsA("BasePart") then target.Position else target:GetPivot().Position
+        StalkerAI.OnNoiseDetected(pos, 48, player, "SoundDecoy")
+        Net.FireAllClients("GameStateSync", session)
+
+    elseif payload.InteractionType == "BreakableWall" then
+        target:SetAttribute("IsBroken", true)
+        if target:IsA("BasePart") then
+            target.CanCollide = false
+            target.Transparency = 0.9
+        end
+        local pos = if target:IsA("BasePart") then target.Position else target:GetPivot().Position
+        StalkerAI.OnNoiseDetected(pos, 26, player, "VentKick")
+
+    elseif payload.InteractionType == "GrandfatherClock" then
+        target:SetAttribute("ChimeMaskUntil", os.clock() + 10)
+        Net.FireClient(player, "ShowLoreNote", "GRANDFATHER CLOCK CHIME: Heavy bell tolls mask player footsteps for 10 seconds.")
+
+    elseif payload.InteractionType == "SumpPump" then
+        if target:GetAttribute("IsDrained") ~= true then
+            target:SetAttribute("IsDrained", true)
+            local pos = if target:IsA("BasePart") then target.Position else target:GetPivot().Position
+            StalkerAI.OnNoiseDetected(pos, 24, player, "BreakerToggle")
+            Net.FireAllClients("GameStateSync", session)
+        end
+
+    elseif payload.InteractionType == "MineCoalCart" then
+        if target:GetAttribute("IsPushed") ~= true then
+            target:SetAttribute("IsPushed", true)
+            local pos = if target:IsA("BasePart") then target.Position else target:GetPivot().Position
+            if target:IsA("BasePart") then
+                target.Position = pos + Vector3.new(0, 0, -24)
+            end
+            StalkerAI.OnNoiseDetected(pos + Vector3.new(0, 0, -24), 52, player, "SoundDecoy")
+        end
+
+    elseif payload.InteractionType == "LockedMedicineCabinet" then
+        if target:GetAttribute("IsOpened") ~= true then
+            target:SetAttribute("IsOpened", true)
+            local stats = session.Players[player.UserId]
+            if stats then
+                stats.Health = math.min(stats.MaxHealth, stats.Health + 40)
+                stats.Sanity = math.min(stats.MaxSanity, stats.Sanity + 35)
+                Net.FireClient(player, "SanityUpdated", stats.Sanity)
+            end
+            Net.FireAllClients("GameStateSync", session)
         end
     end
 end

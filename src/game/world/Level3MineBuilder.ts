@@ -561,6 +561,31 @@ export function buildLevel3AbyssalMine(
     center: new THREE.Vector3(0, Y_FLOOR, -152.5),
   });
 
+  // Toxic Methane Gas Pocket Hazard (#8) - holding breath prevents oxygen/health drain
+  const gasCloud = new THREE.Mesh(
+    new THREE.SphereGeometry(3.4, 12, 10),
+    new THREE.MeshBasicMaterial({
+      color: 0x6b8f3c,
+      transparent: true,
+      opacity: 0.14,
+      depthWrite: false,
+    })
+  );
+  gasCloud.scale.set(1.6, 0.65, 1.6);
+  gasCloud.position.set(0, Y_FLOOR + 1.4, -138);
+  scene.add(gasCloud);
+  hazardZones.push({
+    id: 'hazard_mine_gas_1',
+    type: 'gas',
+    minX: -5.2,
+    maxX: 5.2,
+    minZ: -143.2,
+    maxZ: -132.8,
+    minY: Y_FLOOR - 1,
+    maxY: Y_FLOOR + 4.5,
+    center: new THREE.Vector3(0, Y_FLOOR + 1.2, -138),
+  });
+
   // Abyssal Power Relay #3 in West Hollow Niche
   const relay3 = createRelayConsoleMesh(metalMat);
   relay3.group.position.set(-17.5, Y_FLOOR, -158);

@@ -62,8 +62,8 @@ local function addPrompt(
     prompt.ObjectText = objectText
     prompt.KeyboardKeyCode = Enum.KeyCode.E
     prompt.HoldDuration = 0
-    prompt.MaxActivationDistance = distance or 7
-    prompt.RequiresLineOfSight = true
+    prompt.MaxActivationDistance = distance or 10
+    prompt.RequiresLineOfSight = false
     prompt:SetAttribute("InteractionType", interactionType)
     prompt.Parent = parent
     return prompt

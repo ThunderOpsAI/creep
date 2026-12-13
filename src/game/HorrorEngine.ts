@@ -24,6 +24,20 @@ import {
 import { AtmosphereController } from './world/AtmosphereController';
 import { PostProcessSystem } from './systems/PostProcessSystem';
 import { GameSettings, SettingsStore } from './systems/SettingsStore';
+import { HuntDirectorSystem } from './systems/HuntDirectorSystem';
+import { FirstPersonViewmodel } from './systems/FirstPersonViewmodel';
+import { WeatherAndDecalsSystem } from './systems/WeatherAndDecalsSystem';
+import { AcousticEngine } from './audio/AcousticEngine';
+import { HidingAndLeanController } from './controllers/HidingAndLeanController';
+import { FlashlightAndToolsController } from './controllers/FlashlightAndToolsController';
+import { ActTransitionController } from './controllers/ActTransitionController';
+import { ESTATE_ROOMS } from './world/EstateLayout';
+import type { CoopPingMessage, JournalEntry, QuickToolSlot, SurvivalPerk } from './systems/GameState';
+import { PERK_DEFINITIONS } from './systems/GameState';
+import { DossierStore } from './systems/SettingsStore';
+import { Phase12DirectorAndHabits } from './systems/Phase12DirectorAndHabits';
+import { Phase12WorldSystems } from './world/Phase12WorldSystems';
+import { Phase12TacticalController } from './controllers/Phase12TacticalController';
 
 export type GrabMinigameType = 'mash' | 'skillcheck' | 'sequence';
 
@@ -420,6 +434,7 @@ export class HorrorEngine {
   private isPointerLocked: boolean = false;
   private pitch: number = 0;
   private yaw: number = 0;
+  private cameraRoll: number = 0;
   private keys: Record<string, boolean> = {};
   private isSprinting: boolean = false;
   public isCrouching: boolean = false;
@@ -447,6 +462,7 @@ export class HorrorEngine {
   private dynamoWarnCooldown: number = 0;
   private preHidePosition: THREE.Vector3 = new THREE.Vector3();
   private hidingBaseYaw: number = 0;
+  private hidePeekCreakArmed: boolean = true;
   private targetFov: number = 70;
   private lastTime: number = performance.now();
 
@@ -458,16 +474,45 @@ export class HorrorEngine {
   private readonly adaptiveAudio = new AdaptiveAudioSystem();
   private readonly atmosphere = new AtmosphereController();
   private readonly postProcess = new PostProcessSystem();
+  public readonly huntDirector = new HuntDirectorSystem();
+  public readonly acousticEngine = new AcousticEngine();
+  private readonly hidingLeanCtrl = new HidingAndLeanController();
+  private readonly toolsCtrl = new FlashlightAndToolsController();
+  private readonly actCtrl = new ActTransitionController();
+  public readonly phase12Director = new Phase12DirectorAndHabits();
+  public readonly phase12World = new Phase12WorldSystems();
+  public readonly phase12Tactical = new Phase12TacticalController();
+  private viewmodel?: FirstPersonViewmodel;
+  private decalsSystem?: WeatherAndDecalsSystem;
+  private floorGroups?: Map<string, THREE.Group>;
+  private poweredSconces: THREE.PointLight[] = [];
+  private sconceBulbs: THREE.MeshStandardMaterial[] = [];
   public settings: GameSettings = SettingsStore.load();
   public isPaused: boolean = false;
   private ambientLight: THREE.AmbientLight | null = null;
+  private moonLight: THREE.DirectionalLight | null = null;
+  private lanternBounceLight!: THREE.PointLight;
+  private panicCaptionShown: boolean = false;
   public activeChapterSession: ReturnType<typeof createChapterPuzzleSession> | null = null;
+  private prevOxygen: number = 100;
+  private rotaryPhoneCallbackTimer: number = 48;
+  private rotaryPhoneCallbackFired: boolean = false;
+  private mineTimberGroanTimer: number = 14;
+  private sanityWhisperTimer: number = 7;
+  private pendingLockpickCabinetId: string | null = null;
+  private lastPingWheelState: boolean = false;
 
   // Callbacks for UI
   public onStateChange?: (stats: GameStats, act: LevelAct) => void;
   public onPromptChange?: (prompt: string | null, targetObject: InteractiveObject | null) => void;
   public onReadNote?: (title: string, body: string) => void;
   public onOpenPadlockUI?: () => void;
+  public onOpenBreakerUI?: () => void;
+  public onToggleMapUI?: () => void;
+  public onOpenVhsUI?: () => void;
+  public onOpenJournalUI?: () => void;
+  public onOpenLockpickUI?: (cabinetId: string) => void;
+  public onPingWheelChange?: (open: boolean) => void;
   public onGrabStarted?: (minigameType: GrabMinigameType) => void;
   public onJumpscare?: () => void;
   public onPauseToggle?: (paused: boolean) => void;
@@ -534,44 +579,56 @@ export class HorrorEngine {
 
   private setupScene() {
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0x06080b);
-    this.scene.fog = new THREE.FogExp2(0x06080b, 0.045);
+    this.scene.background = new THREE.Color(0x020305);
+    this.scene.fog = new THREE.FogExp2(0x030406, 0.055);
 
-    // Studio Environment Reflections
+    // Subtle specular environment reflection only — clamped very low so interior darkness stays truly dark
     this.pmremGenerator = new THREE.PMREMGenerator(this.renderer);
     this.scene.environment = this.pmremGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
+    this.scene.environmentIntensity = 0.08;
     this.pmremGenerator.dispose();
 
     // Initial camera position outside Act I front porch for Cinematic Main Menu
+    this.camera.rotation.order = 'YXZ';
     this.camera.position.set(0, 2.2, 21);
 
-    // Key & Ambient Lighting Rig
-    this.ambientLight = new THREE.AmbientLight(0x181a20, 0.4);
+    // Key & Ambient Lighting Rig (visible on exterior title screen, dropped sharply indoors)
+    this.ambientLight = new THREE.AmbientLight(0x0b0e14, 0.16);
     this.scene.add(this.ambientLight);
 
-    const moonLight = new THREE.DirectionalLight(0x28384d, 0.6);
-    moonLight.position.set(20, 35, 10);
-    moonLight.castShadow = !this.isSoftwareGl;
-    this.scene.add(moonLight);
+    this.moonLight = new THREE.DirectionalLight(0x28384d, 0.35);
+    this.moonLight.position.set(20, 35, 10);
+    this.moonLight.castShadow = !this.isSoftwareGl;
+    this.scene.add(this.moonLight);
 
     // Directional Lightning Flash Rig
     this.lightningLight = new THREE.DirectionalLight(0xb0d4ff, 0);
     this.lightningLight.position.set(10, 40, 20);
     this.scene.add(this.lightningLight);
 
-    // Dynamic Flashlight
-    this.flashlight = new THREE.SpotLight(0xffecd1, 2.8, 38, Math.PI / 5, 0.35, 1.2);
+    // Dynamic Flashlight — strong directional cone that cuts cleanly through near-total darkness
+    this.flashlight = new THREE.SpotLight(0xffecd1, 6.8, 34, Math.PI / 4.8, 0.48, 1.35);
     this.flashlight.position.copy(this.camera.position);
     this.flashlight.castShadow = !this.isSoftwareGl;
     this.flashlight.visible = false;
     this.scene.add(this.flashlight);
 
+    // Soft close-range warm bounce around the player ONLY while the lantern is on
+    this.lanternBounceLight = new THREE.PointLight(0xffdfa8, 0, 5.2, 1.8);
+    this.lanternBounceLight.position.copy(this.camera.position);
+    this.scene.add(this.lanternBounceLight);
+
     this.flashlightTarget = new THREE.Object3D();
     this.scene.add(this.flashlightTarget);
     this.flashlight.target = this.flashlightTarget;
+    this.toolsCtrl.configureFlashlightCookie(this.flashlight, this.isSoftwareGl);
 
-    // Zippo Lighter Rig (Warm 3.5m point light)
-    this.zippoLight = new THREE.PointLight(0xff9f1c, 0, 4.0);
+    // Attach camera to scene so first-person 3D viewmodel renders cleanly (#14)
+    this.scene.add(this.camera);
+    this.viewmodel = new FirstPersonViewmodel(this.camera);
+
+    // Zippo Lighter Rig (Close warm flickering amber pool)
+    this.zippoLight = new THREE.PointLight(0xff9f1c, 0, 7.0, 1.6);
     this.zippoLight.position.copy(this.camera.position);
     this.scene.add(this.zippoLight);
 
@@ -592,6 +649,12 @@ export class HorrorEngine {
     this.secretPassageGroup = built.secretPassageGroup;
     this.dumbwaiterBox = built.dumbwaiterBox;
     this.stormShutters = built.stormShutters || [];
+    this.floorGroups = built.floorGroups;
+    this.poweredSconces = built.poweredSconces || [];
+    this.sconceBulbs = built.sconceBulbs || [];
+
+    this.decalsSystem = new WeatherAndDecalsSystem(this.scene);
+    this.decalsSystem.populateStorytellingDecals('Act1_Appalachian');
 
     // Create Stalker Monster
     this.stalker = new StalkerEntity(this.soundSynth);
@@ -653,8 +716,8 @@ export class HorrorEngine {
         this.throwGlassBottle();
       }
 
-      // Key [V] - CB Walkie-Talkie Tactical Ping (#42)
-      if (e.code === 'KeyV') {
+      // Key [X] - CB Walkie-Talkie Tactical Ping (#42) (KeyV is reserved for Flashlight Focus Beam)
+      if (e.code === 'KeyX') {
         this.sendWalkiePing();
       }
 
@@ -758,6 +821,9 @@ export class HorrorEngine {
 
     this.stats.isFlashlightOn = !this.stats.isFlashlightOn;
     this.flashlight.visible = this.stats.isFlashlightOn;
+    if (!this.stats.isFlashlightOn) {
+      this.lanternBounceLight.intensity = 0;
+    }
     this.soundSynth.playFlashlightClick(this.stats.isFlashlightOn);
     this.emitNoise(this.camera.position, GameConfig.NOISE.FLASHLIGHT_CLICK_RADIUS, 34);
     this.notifyState();
@@ -809,7 +875,7 @@ export class HorrorEngine {
   // --- Phase 9 Survival Action Handlers ---
   public toggleZippoLighter() {
     this.stats.isZippoOn = !this.stats.isZippoOn;
-    this.zippoLight.intensity = this.stats.isZippoOn ? 2.4 : 0;
+    this.zippoLight.intensity = this.stats.isZippoOn ? 2.8 : 0;
     this.soundSynth.playZippoClick();
     this.notifyState();
   }
@@ -829,8 +895,8 @@ export class HorrorEngine {
     }, 280);
 
     const distToStalker = this.camera.position.distanceTo(this.stalker.group.position);
+    this.camera.getWorldDirection(_rayDir);
     if (distToStalker < 24) {
-      this.camera.getWorldDirection(_rayDir);
       const toStalker = new THREE.Vector3().subVectors(this.stalker.group.position, this.camera.position).normalize();
       if (_rayDir.dot(toStalker) > 0.35) {
         this.stalker.stun(4.0);
@@ -839,21 +905,198 @@ export class HorrorEngine {
     if (this.ghostManager.scatterAllOnFlash() > 0) {
       this.soundSynth.playGhostVanish(0);
     }
+
+    // #99 Photo Evidence Side-Quest capture check
+    const evidence = this.phase12Tactical.evaluatePhotoEvidence(
+      this.camera.position,
+      _rayDir,
+      this.stalker.group.position,
+      [],
+      this.currentAct,
+      this.stats.currentFloor,
+      this.stats.photoEvidence
+    );
+    if (evidence) {
+      this.stats.photoEvidence = [...this.stats.photoEvidence, evidence];
+      this.stats.runStats.sideQuestsCompleted = (this.stats.runStats.sideQuestsCompleted ?? 0) + 1;
+      this.phase12Director.pushTimelinePoint(
+        this.camera.position.x,
+        this.camera.position.z,
+        this.stats.currentFloor,
+        'evidence'
+      );
+      this.acousticEngine.pushCaption(`Photo Evidence captured: ${evidence.label}`, undefined, 'info');
+      if (this.onPromptChange) {
+        this.onPromptChange(`PHOTO EVIDENCE RECORDED: ${evidence.label} (Press [J] for Journal)`, null);
+      }
+    }
     this.notifyState();
   }
 
   public throwGlassBottle() {
     if (this.stats.throwableBottles <= 0) return;
     this.stats.throwableBottles--;
+    this.viewmodel?.triggerRecoil(0.16);
     this.camera.getWorldDirection(_rayDir);
-    const impactPos = this.camera.position.clone().addScaledVector(_rayDir, 14);
+    const floorY = this.camera.position.y - (this.isCrouching ? 1.05 : 1.7);
+    const impactPos = this.toolsCtrl.computeBottleLanding(this.camera.position, _rayDir, floorY);
 
     setTimeout(() => {
       this.soundSynth.playBottleShatter();
+      this.decalsSystem?.spawnBottleShards(impactPos);
+      this.acousticEngine.pushCaption('Glass bottle shatters', 'Ahead', 'info');
       this.stalker.notifyNoise(impactPos, 36, this.camera.position);
-    }, 400);
+    }, 360);
 
     this.notifyState();
+  }
+
+  // #91 Chalk Marking Tool
+  public placeChalkMark() {
+    if (this.stats.chalkMarksCount <= 0) return;
+    this.camera.getWorldDirection(_rayDir);
+    if (this.phase12Tactical.placeChalkMark(this.scene, this.camera.position, _rayDir)) {
+      this.stats.chalkMarksCount--;
+      this.stats.chalkMarksPlaced++;
+      this.acousticEngine.pushCaption('Chalk trail mark drawn on surface', undefined, 'info');
+      this.notifyState();
+    }
+  }
+
+  // #92 Wind-Up Kitchen Timer Decoy
+  public deployKitchenTimer() {
+    if (this.stats.kitchenTimersCount <= 0) return;
+    this.stats.kitchenTimersCount--;
+    const dropPos = this.camera.position.clone();
+    dropPos.y -= this.isCrouching ? 0.95 : 1.55;
+    this.phase12Tactical.deployKitchenTimer(this.scene, dropPos);
+    this.stats.activeTimerCountdown = 10;
+    this.acousticEngine.pushCaption('Kitchen timer wound — 10s until ring!', undefined, 'info');
+    this.notifyState();
+  }
+
+  // #93 Adrenaline Syringe Consumable
+  public useAdrenalineSyringe() {
+    if (this.stats.adrenalineSyringes <= 0) return;
+    this.stats.adrenalineSyringes--;
+    this.stats.adrenalineBuffTimer = 12.0;
+    this.stats.stamina = this.stats.maxStamina;
+    this.acousticEngine.pushCaption('Adrenaline surge! 12s unlimited stamina & pain suppression', undefined, 'info');
+    this.notifyState();
+  }
+
+  // #95 Manual Flashlight Focus Ring
+  public toggleFlashlightBeamMode() {
+    const res = this.phase12Tactical.toggleFlashlightBeamMode(this.flashlight);
+    this.stats.flashlightBeamMode = res.mode;
+    this.stalker.setBeamFocusBlindMultiplier(res.blindMult);
+    this.soundSynth.playFlashlightClick(true);
+    this.acousticEngine.pushCaption(
+      res.mode === 'tight' ? 'Flashlight focused: Tight Long-Throw Spotlight' : 'Flashlight focused: Wide Floodlight',
+      undefined,
+      'info'
+    );
+    this.notifyState();
+  }
+
+  // #114 Photo Mode Free-Cam Toggle
+  public togglePhotoMode() {
+    const active = this.phase12Tactical.togglePhotoMode(this.camera);
+    this.stats.photoModeActive = active;
+    this.notifyState();
+  }
+
+  // #118 Co-op Quick Ping Radial Wheel
+  public triggerCoopPing(label: CoopPingMessage['label']) {
+    this.stats.activeCoopPing = {
+      id: `ping_${Date.now()}`,
+      label,
+      roomName: this.stats.currentRoomName,
+      floor: this.stats.currentFloor,
+      expiresAt: Date.now() + 4500,
+    };
+    this.soundSynth.playRadioPing();
+    this.acousticEngine.pushCaption(`Squad Ping: "${label}" (${this.stats.currentRoomName})`, undefined, 'info');
+    this.notifyState();
+  }
+
+  // #96 Complete Locked Medicine Cabinet after LockpickModal success
+  public completeLockedMedicineCabinet(cabinetId: string) {
+    const cab = this.interactiveObjects.find((o) => o.id === cabinetId);
+    if (cab && cab.extraData && !cab.extraData.opened) {
+      cab.extraData.opened = true;
+      cab.promptText = 'Apothecary Cabinet Looted';
+    }
+    this.stats.lockedCabinetsOpened++;
+    this.stats.laudanumVials++;
+    this.stats.battery = Math.min(this.stats.maxBattery, this.stats.battery + 35);
+    this.acousticEngine.playBatteryReloadClick();
+    this.acousticEngine.pushCaption('Medicine cabinet picked! +1 Laudanum, +35% Battery', undefined, 'info');
+    this.pendingLockpickCabinetId = null;
+    this.notifyState();
+  }
+
+  public addJournalEntry(category: JournalEntry['category'], title: string, body: string) {
+    if (this.stats.journalEntries.some((j) => j.title === title)) return;
+    this.stats.journalEntries = [
+      ...this.stats.journalEntries,
+      {
+        id: `j_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        category,
+        title,
+        body,
+        timestamp: Date.now(),
+      },
+    ];
+  }
+
+  public playAudioCalibrationTest(dir: 'left' | 'right' | 'behind') {
+    const ctx = this.soundSynth.getContext();
+    if (ctx) this.acousticEngine.init(ctx);
+    this.acousticEngine.playSpatialCalibrationTest(dir);
+  }
+
+  public selectToolSlot(slot: QuickToolSlot) {
+    this.stats.activeToolSlot = slot;
+    this.viewmodel?.setActiveSlot(slot);
+    if (slot === 2 && !this.stats.isZippoOn) {
+      this.toggleZippoLighter();
+    } else if (slot === 1 && !this.stats.isFlashlightOn && !this.stats.soloMutators.zippoOnly) {
+      this.toggleFlashlight();
+    } else if (slot === 3) {
+      this.fireCameraFlash();
+    } else if (slot === 4) {
+      this.throwGlassBottle();
+    } else if (slot === 5) {
+      // #94 Start 2.5s channeled Bandage wrap instead of instant heal
+      if (this.stats.isWounded && this.stats.bandagesCount > 0 && !this.phase12Tactical.isChannelingBandage()) {
+        this.phase12Tactical.startBandageChannel();
+        this.acousticEngine.pushCaption('Wrapping cloth bandage... (do not sprint)', undefined, 'info');
+      } else if (this.stats.laudanumVials > 0) {
+        this.useLaudanumVial();
+      }
+    }
+    this.notifyState();
+  }
+
+  public setEquippedPerk(perk: SurvivalPerk) {
+    this.actCtrl.applyPerkLoadout(this.stats, perk);
+    this.notifyState();
+  }
+
+  public playPadlockClick(jammed = false) {
+    this.acousticEngine.playTumblerClick(jammed);
+  }
+
+  public useFlashbulbCounterEscape(): boolean {
+    if (!this.stats.isGrabbed || this.stats.cameraFlashBulbs <= 0) return false;
+    this.stats.cameraFlashBulbs--;
+    this.cameraFlashTimer = 0.25;
+    this.soundSynth.playCameraFlash();
+    this.stalker.stun(4.5);
+    this.acousticEngine.pushCaption('Polaroid flash blinds Stalker!', undefined, 'info');
+    this.resolveGrabEscape(true, true);
+    return true;
   }
 
   public sendWalkiePing() {
@@ -878,7 +1121,9 @@ export class HorrorEngine {
       door.extraData.isBarricaded = true;
       door.promptText = `${door.name} (Barricaded with Timber Planks)`;
     }
+    this.toolsCtrl.attachBarricadePlanksVisual(door.mesh);
     this.soundSynth.playWoodCreak();
+    this.acousticEngine.pushCaption('Timber barricade nailed across doorway', undefined, 'info');
     this.notifyState();
   }
 
@@ -926,7 +1171,11 @@ export class HorrorEngine {
       this.stats.hidingSpotId = null;
       this.stats.hidingStyle = null;
       this.stats.hidingFurnitureName = null;
-      this.targetFov = 70;
+      this.stats.hidePeekAmount = 0;
+      this.stats.hidePeekSide = 0;
+      this.hidePeekCreakArmed = true;
+      this.cameraRoll = 0;
+      this.targetFov = this.settings.fov || 70;
       this.camera.position.copy(this.preHidePosition);
       this.soundSynth.playFootstep(true);
       this.notifyState();
@@ -965,6 +1214,10 @@ export class HorrorEngine {
         _hideTargetPos.set(obj.position.x, obj.position.y + 1.48, obj.position.z);
       }
 
+      // Smooth animated hiding glide & Stalker heatmap tracking (#2, #18, #113)
+      this.hidingLeanCtrl.startHideGlide(_hideTargetPos);
+      this.huntDirector.recordHidingUse(obj.id);
+      this.phase12Director.pushTimelinePoint(obj.position.x, obj.position.z, this.stats.currentFloor, 'hide');
       this.soundSynth.playDoorCreak();
       this.notifyState();
     } else if (obj.type === 'Door') {
@@ -997,16 +1250,44 @@ export class HorrorEngine {
           this.soundSynth.playLockedRattle();
           this.notifyState();
         } else {
-          const isOpen = !obj.extraData?.isOpen;
-          if (obj.extraData) obj.extraData.isOpen = isOpen;
-
+          this.phase12World.triggerDoorLatchAnimation(obj.id); // #78 Brass handle animation
           const hinge = obj.extraData?.hingeGroup as THREE.Group;
+
+          // #98 Quick-Peek Door Cracking (hold Alt + E cracks closed door 20% quietly)
+          const quickPeek = Boolean(this.keys['AltLeft'] || this.keys['AltRight']);
+          if (quickPeek && !obj.extraData?.isOpen && !obj.extraData?.isCracked) {
+            if (obj.extraData) obj.extraData.isCracked = true;
+            if (hinge) {
+              const angle = (obj.extraData?.openAngle as number) ?? -Math.PI / 2;
+              hinge.rotation.y = angle * 0.22;
+              hinge.updateMatrixWorld(true);
+            }
+            this.acousticEngine.playMaterialDoorAudio('drawer');
+            this.acousticEngine.pushCaption('Door cracked open silently to peek', undefined, 'info');
+            obj.promptText = `Push Open ${obj.name} [E]`;
+            this.notifyState();
+            return;
+          }
+
+          const isOpen = !obj.extraData?.isOpen;
+          if (obj.extraData) {
+            obj.extraData.isOpen = isOpen;
+            obj.extraData.isCracked = false;
+          }
+
           if (hinge) {
             const angle = (obj.extraData?.openAngle as number) ?? -Math.PI / 2;
             hinge.rotation.y = isOpen ? angle : 0;
             hinge.updateMatrixWorld(true);
           }
 
+          // #102 Material-aware door acoustics
+          const matKind = obj.name.toLowerCase().includes('gate') || obj.name.toLowerCase().includes('grate')
+            ? 'metal'
+            : obj.name.toLowerCase().includes('hatch')
+            ? 'hatch'
+            : 'oak';
+          this.acousticEngine.playMaterialDoorAudio(matKind);
           this.soundSynth.playDoorCreak();
           const doorRad =
             this.stats.equippedPerk === 'GreasedHinges'
@@ -1016,7 +1297,6 @@ export class HorrorEngine {
 
           const leaf = (obj.extraData?.leafMesh as THREE.Object3D) || obj.mesh;
           leaf.updateMatrixWorld(true);
-          // Pre-Flight #3: Dynamically update obj.position to leaf world position!
           leaf.getWorldPosition(obj.position);
 
           if (isOpen) {
@@ -1024,7 +1304,7 @@ export class HorrorEngine {
             obj.promptText = `Close ${obj.name} [E]`;
           } else {
             this.doorColliders.set(obj.id, new THREE.Box3().setFromObject(leaf));
-            obj.promptText = `Open ${obj.name} [E]`;
+            obj.promptText = `Open ${obj.name} [E] (Alt+E Quick-Peek)`;
           }
           this.notifyState();
         }
@@ -1098,14 +1378,27 @@ export class HorrorEngine {
       obj.promptText = 'Storm Shutter Latched';
       this.notifyState();
     } else if (obj.type === 'Drawer') {
-      // Feature #38: Physical Drawer Searching
+      // Feature #24/#38: Physical Drawer Searching with sliding mesh feedback
       this.soundSynth.playDrawerSlide();
-      if (obj.extraData?.containsItem) {
-        const item = obj.extraData.containsItem as string;
-        if (item === 'Bandage') this.stats.bandagesCount++;
-        else if (item === 'Laudanum') this.stats.laudanumVials++;
-        obj.extraData.containsItem = null;
-        obj.promptText = `Found ${item}! Drawer Empty`;
+      if (!obj.extraData?.isOpened) {
+        if (obj.extraData) obj.extraData.isOpened = true;
+        obj.mesh.position.z += 0.28;
+      }
+      const loot = (obj.extraData?.containsItem || obj.extraData?.lootType) as string | null;
+      if (loot && !obj.extraData?.lootTaken) {
+        if (obj.extraData) {
+          obj.extraData.lootTaken = true;
+          obj.extraData.containsItem = null;
+        }
+        if (loot === 'Bandage') this.stats.bandagesCount++;
+        else if (loot === 'Laudanum') this.stats.laudanumVials++;
+        else if (loot === 'Battery') {
+          const maxBat = this.stats.equippedPerk === 'Eveready' ? 140 : 100;
+          this.stats.battery = Math.min(maxBat, this.stats.battery + 45);
+          this.stats.batteriesCollected++;
+        } else if (loot === 'Bottle') this.stats.throwableBottles++;
+        obj.promptText = `Found ${loot}! Drawer Empty`;
+        this.acousticEngine.pushCaption(`Searched drawer — recovered ${loot}`, undefined, 'info');
       } else {
         obj.promptText = 'Drawer Empty';
       }
@@ -1133,44 +1426,41 @@ export class HorrorEngine {
       this.soundSynth.playBreakerClunk();
       this.notifyState();
     } else if (obj.type === 'VHSTapeDeck') {
-      // Feature #40: Found-Footage VHS Tape Decks
-      if (this.stats.vhsTapesCollected > 0) {
-        this.soundSynth.playRadioMimic();
-        if (this.onPromptChange) {
-          this.onPromptChange('VHS AUDIO LOG PLAYING: "THEY DRUG THE SEED BEHIND THE TOOL SHED..."', null);
-        }
-      } else {
-        if (this.onPromptChange) {
-          this.onPromptChange('VCR Empty (Find VHS Evidence Tapes #01-#03)', null);
-        }
+      // Feature #40: Open grainy 1974 CRT VHS Playback Modal
+      this.soundSynth.playRadioMimic();
+      if (this.onOpenVhsUI) {
+        this.onOpenVhsUI();
       }
       this.notifyState();
     } else if (obj.type === 'PerkWorkbench') {
-      // Feature #46: Safe House Perk Workbench
-      const perks: ('None' | 'TunnelRat' | 'GreasedHinges' | 'Eveready' | 'IronNerves')[] = [
-        'None',
-        'TunnelRat',
-        'GreasedHinges',
-        'Eveready',
-        'IronNerves',
-      ];
+      // Feature #39/#46: Safe House Perk Workbench cycling all 8 perks
+      const perks = PERK_DEFINITIONS.map((p) => p.id);
       const idx = perks.indexOf(this.stats.equippedPerk);
-      this.stats.equippedPerk = perks[(idx + 1) % perks.length];
+      const nextPerk = perks[(idx + 1) % perks.length];
+      this.actCtrl.applyPerkLoadout(this.stats, nextPerk);
       this.soundSynth.playBreakerClunk();
       obj.promptText = `Perk Equipped: ${this.stats.equippedPerk} [E to cycle]`;
       this.notifyState();
     } else if (obj.type === 'ShortcutLatch') {
-      const doorId = obj.extraData?.doorId as string;
-      const shortcutDoor = this.interactiveObjects.find((o) => o.id === doorId);
-      if (shortcutDoor) {
-        if (shortcutDoor.extraData) shortcutDoor.extraData.isLocked = false;
-        shortcutDoor.promptText = 'Open Shortcut Door into Hallway [E]';
-        const chainMesh = shortcutDoor.extraData?.chainMesh as THREE.Object3D;
-        if (chainMesh) this.scene.remove(chainMesh);
+      if (obj.extraData?.targetPos) {
+        // Estate escape drop-hatch shortcut loop (#23)
+        this.stats.unlockedShortcuts.push(obj.id);
+        this.camera.position.copy(obj.extraData.targetPos as THREE.Vector3);
+        this.soundSynth.playBreakerClunk();
+        this.acousticEngine.pushCaption('Dropped through floor shortcut hatch', 'Below', 'info');
+      } else {
+        const doorId = obj.extraData?.doorId as string;
+        const shortcutDoor = this.interactiveObjects.find((o) => o.id === doorId);
+        if (shortcutDoor) {
+          if (shortcutDoor.extraData) shortcutDoor.extraData.isLocked = false;
+          shortcutDoor.promptText = 'Open Shortcut Door into Hallway [E]';
+          const chainMesh = shortcutDoor.extraData?.chainMesh as THREE.Object3D;
+          if (chainMesh) this.scene.remove(chainMesh);
+        }
+        this.soundSynth.playBreakerClunk();
+        this.scene.remove(obj.mesh);
+        this.interactiveObjects = this.interactiveObjects.filter((o) => o.id !== obj.id);
       }
-      this.soundSynth.playBreakerClunk();
-      this.scene.remove(obj.mesh);
-      this.interactiveObjects = this.interactiveObjects.filter((o) => o.id !== obj.id);
       this.notifyState();
     } else if (obj.type === 'SoundDecoy') {
       const decoyType = obj.extraData?.decoyType as 'sink' | 'tv';
@@ -1294,20 +1584,108 @@ export class HorrorEngine {
         this.scene.remove(obj.mesh);
         this.interactiveObjects = this.interactiveObjects.filter((o) => o.id !== obj.id);
         this.soundSynth.playFlashlightClick(false);
+      } else if (itemType === 'Blueprint') {
+        this.stats.hasEstateBlueprint = true;
+        this.scene.remove(obj.mesh);
+        this.interactiveObjects = this.interactiveObjects.filter((o) => o.id !== obj.id);
+        this.soundSynth.playFlashlightClick(true);
+        if (this.onPromptChange) {
+          this.onPromptChange('1974 Estate Floorplan acquired! Press [M] anytime to inspect.', null);
+        }
       } else if (itemType === 'VHSTape') {
         this.stats.vhsTapesCollected++;
-        if (obj.extraData?.tapeTitle) this.stats.vhsTapesRecovered.push(obj.extraData.tapeTitle as string);
+        const tapeTitle = (obj.extraData?.tapeTitle as string) || `Archive Tape #${this.stats.vhsTapesCollected}`;
+        this.stats.vhsTapesRecovered.push(tapeTitle);
+        this.addJournalEntry('vhs', tapeTitle, 'Recovered magnetic VHS cassette from Blackwood Estate. Insert at Lobby or Study deck to review transcript.');
         this.scene.remove(obj.mesh);
         this.interactiveObjects = this.interactiveObjects.filter((o) => o.id !== obj.id);
         this.soundSynth.playFlashlightClick(false);
+      } else if (itemType === 'VinylRecord') {
+        this.stats.hasVinylRecord = true;
+        this.scene.remove(obj.mesh);
+        this.interactiveObjects = this.interactiveObjects.filter((o) => o.id !== obj.id);
+        this.soundSynth.playFlashlightClick(true);
+        this.acousticEngine.pushCaption('78rpm Vinyl Record collected — play on F1 Gramophone', undefined, 'info');
+      } else if (itemType === 'AtticStashCache') {
+        this.stats.cameraFlashBulbs += 2;
+        this.stats.kitchenTimersCount += 1;
+        this.stats.adrenalineSyringes += 1;
+        this.stats.runStats.sideQuestsCompleted = (this.stats.runStats.sideQuestsCompleted ?? 0) + 1;
+        this.addJournalEntry('clue', 'Secret Attic Rafter Stash', 'Harlan survey team hid extra flashbulbs, a kitchen timer decoy, and an adrenaline ampoule behind the F3 beams.');
+        this.scene.remove(obj.mesh);
+        this.interactiveObjects = this.interactiveObjects.filter((o) => o.id !== obj.id);
+        this.soundSynth.playBreakerClunk();
       }
       this.notifyState();
     } else if (obj.type === 'LoreNote') {
       this.activeChapterSession?.puzzles.completeStep(obj.id);
       const title = (obj.extraData?.title as string) || 'Lore Note';
-      const body = (obj.extraData?.body as string) || '';
+      const body = (obj.extraData?.noteBody as string) || (obj.extraData?.body as string) || '';
+      this.addJournalEntry('lore', title, body);
       if (this.onReadNote) this.onReadNote(title, body);
       this.notifyState();
+    } else if (obj.type === 'Gramophone') {
+      if (!this.stats.hasVinylRecord) {
+        if (this.onPromptChange) this.onPromptChange('Requires 78rpm Vinyl Record (Found on F2 Bedroom)', null);
+        return;
+      }
+      this.phase12World.startGramophonePlayback();
+      this.stats.gramophonePlaying = true;
+      this.emitNoise(obj.position, 44, 78);
+      this.acousticEngine.pushCaption('Scratchy Appalachian hymn blares from Gramophone — Stalker lured!', undefined, 'info');
+      this.notifyState();
+    } else if (obj.type === 'BreakableWall') {
+      if (!this.stats.hasBoltCutters) {
+        this.soundSynth.playLockedRattle();
+        if (this.onPromptChange) this.onPromptChange('Requires Bolt Cutters to pry open planked shortcut!', null);
+        return;
+      }
+      this.scene.remove(obj.mesh);
+      this.interactiveObjects = this.interactiveObjects.filter((o) => o.id !== obj.id);
+      this.stats.unlockedShortcuts = [...this.stats.unlockedShortcuts, obj.id];
+      this.soundSynth.playVentKick();
+      this.emitNoise(obj.position, 26, 66);
+      this.acousticEngine.pushCaption('Planked shortcut wall pried open!', undefined, 'info');
+      this.notifyState();
+    } else if (obj.type === 'GrandfatherClock') {
+      this.stats.clockMaskTimer = 10.0;
+      this.soundSynth.playBreakerClunk();
+      this.acousticEngine.pushCaption('Grandfather clock tolls — footsteps masked for 10s!', undefined, 'info');
+      this.notifyState();
+    } else if (obj.type === 'CluePolaroid') {
+      const title = (obj.extraData?.title as string) || obj.name;
+      const body = (obj.extraData?.body as string) || '';
+      this.addJournalEntry('clue', title, body);
+      this.stats.runStats.sideQuestsCompleted = (this.stats.runStats.sideQuestsCompleted ?? 0) + 1;
+      if (this.onReadNote) this.onReadNote(title, body);
+      this.notifyState();
+    } else if (obj.type === 'SumpPump') {
+      if (this.stats.sumpPumpDrained) return;
+      this.stats.sumpPumpDrained = true;
+      this.hazardZones = this.hazardZones.filter((h) => h.type !== 'water');
+      this.soundSynth.playBreakerClunk();
+      this.emitNoise(obj.position, 24, 62);
+      obj.promptText = 'Sump Pump Running — Flooded Corridors Drained';
+      this.acousticEngine.pushCaption('Basement sump pump engaged — floodwater drained!', undefined, 'info');
+      this.notifyState();
+    } else if (obj.type === 'EvidenceCorkboard') {
+      this.onOpenJournalUI?.();
+    } else if (obj.type === 'MineCoalCart') {
+      const dest = this.phase12World.pushCoalCart(obj.id);
+      if (dest) {
+        this.soundSynth.playBreakerClunk();
+        this.emitNoise(dest, 48, 86);
+        this.acousticEngine.pushCaption('Heavy coal cart crashes down mine tracks — Stalker distracted!', 'Ahead', 'info');
+        this.notifyState();
+      }
+    } else if (obj.type === 'LockedMedicineCabinet') {
+      if (obj.extraData?.opened) return;
+      this.pendingLockpickCabinetId = obj.id;
+      if (this.onOpenLockpickUI) {
+        this.onOpenLockpickUI(obj.id);
+      } else {
+        this.completeLockedMedicineCabinet(obj.id);
+      }
     } else if (obj.type === 'Fusebox') {
       const check = this.activeChapterSession?.puzzles.canComplete(obj.id);
       if (check && !check.allowed) {
@@ -1317,12 +1695,11 @@ export class HorrorEngine {
         return;
       }
       if (this.stats.fusesCollected >= this.stats.fusesRequired && !this.stats.isGeneratorRestored) {
-        this.stats.isGeneratorRestored = true;
-        this.activeChapterSession?.puzzles.completeStep(obj.id);
-        this.soundSynth.playBreakerClunk();
-        const boxLight = obj.extraData?.light as THREE.PointLight;
-        if (boxLight) boxLight.color.setHex(0x22c55e);
-        this.notifyState();
+        if (this.onOpenBreakerUI) {
+          this.onOpenBreakerUI();
+        } else {
+          this.completeBreakerRestoration();
+        }
       }
     } else if (obj.type === 'Padlock') {
       if (this.onOpenPadlockUI) this.onOpenPadlockUI();
@@ -1366,15 +1743,18 @@ export class HorrorEngine {
       this.stalker.notifyNoise(obj.position, 28, this.camera.position);
 
       if (this.stats.mineRelaysActivated >= this.stats.mineRelaysRequired) {
-        this.stats.isMineLiftUnlocked = true;
+        // Start Act III timed Surface Extraction Lift holdout (#28)
+        this.actCtrl.startMineHoldout(this.stats, 22);
         const gate = this.interactiveObjects.find((o) => o.id === 'gate_mine_blast');
         if (gate) {
           gate.mesh.position.y += 6.0;
           this.doorColliders.delete('gate_mine_blast');
-          gate.promptText = 'Blast Gate Raised';
+          gate.promptText = 'Blast Gate Raised — Holdout Active';
         }
+        this.stalker.notifyNoise(new THREE.Vector3(0, -12, -168), 65, this.camera.position);
+        this.acousticEngine.pushCaption('Surface lift cables grinding — survive until arrival!', 'Ahead', 'danger');
         if (this.onPromptChange) {
-          this.onPromptChange('ALL MINE RELAYS ENERGIZED! Blast Gate Raised — Reach Extraction Lift!', null);
+          this.onPromptChange('ALL RELAYS ONLINE! Lift descending — survive the 22s holdout!', null);
         }
       } else if (this.onPromptChange) {
         this.onPromptChange(
@@ -1384,25 +1764,31 @@ export class HorrorEngine {
       }
       this.notifyState();
     } else if (obj.type === 'EscapeAltar') {
+      if (this.stats.mineHoldoutActive) {
+        if (this.onPromptChange) {
+          this.onPromptChange(`Extraction Lift descending... ${Math.ceil(this.stats.mineHoldoutTimer)}s remaining!`, null);
+        }
+        return;
+      }
       this.currentAct = 'Victory';
       this.soundSynth.updateHuntRadioBed(false, 0, 0);
       this.soundSynth.updateWhisperProximity(false, 0, 0, 0, 0);
       if (document.pointerLockElement) document.exitPointerLock();
-      const elapsedSec = (Date.now() - (this.stats.runStats.startTime || Date.now())) / 1000;
-      this.stats.runStats.completionTime = Math.round(elapsedSec);
-      let rank: 'S' | 'A' | 'B' | 'C' = 'C';
-      if (elapsedSec < 480 && this.stats.soloChallenges.ghostChasesTriggered === 0) {
-        rank = 'S';
-        this.stats.lanternSkinUnlocked = true;
-      } else if (elapsedSec < 720) {
-        rank = 'A';
-        this.stats.lanternSkinUnlocked = true;
-      } else if (elapsedSec < 960) {
-        rank = 'B';
-      }
-      this.stats.runStats.finalRank = rank;
+      this.actCtrl.finalizeVictoryDossier(this.stats);
       this.notifyState();
     }
+  }
+
+  public completeBreakerRestoration() {
+    if (this.stats.isGeneratorRestored) return;
+    this.stats.isGeneratorRestored = true;
+    this.activeChapterSession?.puzzles.completeStep('fusebox_main');
+    this.soundSynth.playBreakerClunk();
+    this.toolsCtrl.activatePoweredSconces(this.poweredSconces, this.sconceBulbs);
+    this.acousticEngine.pushCaption('Estate breaker restored — sconces energized', undefined, 'info');
+    this.stalker.notifyNoise(this.camera.position, 42, this.camera.position);
+    this.saveCheckpoint();
+    this.notifyState();
   }
 
   public submitPadlockCode(enteredCode: string): boolean {
@@ -1410,6 +1796,7 @@ export class HorrorEngine {
 
     if (enteredCode === this.stats.padlockCode) {
       this.stats.isPadlockUnlocked = true;
+      this.phase12World.triggerPadlockPopAnimation(); // #78 Padlock shackle pop
       this.activeChapterSession?.puzzles.completeStep('padlock_cellar', enteredCode);
       this.soundSynth.playBreakerClunk();
       const padlockObj = this.interactiveObjects.find((o) => o.id === 'padlock_cellar');
@@ -1429,11 +1816,38 @@ export class HorrorEngine {
     this.settings = next;
     SettingsStore.save(next);
     this.inputSystem.setSensitivity(next.sensitivity);
+    this.inputSystem.configureOptions({
+      invertY: next.invertY,
+      toggleCrouch: next.toggleCrouch,
+      toggleSprint: next.toggleSprint,
+      keybinds: next.keybinds,
+    });
     this.soundSynth.setMasterVolume(next.volume);
     this.adaptiveAudio.setMasterVolume(next.volume);
+    this.acousticEngine.setMasterVolume(next.volume);
+    this.acousticEngine.setNightMode(next.nightAudioMode); // #110 Night Mode Compressor
     this.targetFov = next.fov;
     this.renderSystem?.setFov(next.fov);
     this.renderSystem?.setQuality(next.quality);
+    // #112 Apply Custom Difficulty Sandbox multipliers if enabled
+    if (this.stalker) {
+      if (next.sandboxDifficulty?.enabled) {
+        this.stalker.setSandboxMultipliers(
+          next.sandboxDifficulty.stalkerSpeedMult,
+          next.sandboxDifficulty.stalkerHearingMult
+        );
+      } else {
+        this.stalker.setSandboxMultipliers(1.0, 1.0);
+      }
+    }
+    if (this.flashlight && this.renderer) {
+      this.toolsCtrl.applyQualityPreset({
+        preset: next.quality,
+        renderer: this.renderer,
+        flashlight: this.flashlight,
+        isSoftwareGl: this.isSoftwareGl,
+      });
+    }
   }
 
   public setPaused(paused: boolean): void {
@@ -1504,20 +1918,144 @@ export class HorrorEngine {
     }
   }
 
+  // #100 Start Deterministic Daily Seeded Challenge Run
+  public startDailyChallenge() {
+    const spec = DossierStore.getDailyChallengeSpec();
+    this.stats.isDailyChallenge = true;
+    this.stats.dailySeedDate = spec.dateKey;
+    this.stats.runSeed = spec.seed;
+    this.stats.soloMutators = { ...spec.mutators };
+    this.startAct1(true);
+    this.addJournalEntry(
+      'clue',
+      `Daily Challenge: ${spec.title} (${spec.dateKey})`,
+      `Deterministic seed #${spec.seed} active with preset Nightmare mutators.`
+    );
+    this.notifyState();
+  }
+
   public startAct1(isSolo: boolean) {
     this.isMenuCameraActive = false;
+    this.isPaused = false;
+    this.keys = {};
+    this.isSprinting = false;
+    this.isCrouching = false;
+    this.grabImmunityTimer = 2.0;
+
+    // Reset vitals, flags, and post-process glitch timers cleanly for a fresh run
     this.stats.isSolo = isSolo;
     this.stats.fusesRequired = 4;
     this.stats.sealsRequired = isSolo ? 2 : 4;
     this.stats.mineRelaysRequired = isSolo ? 2 : 3;
     this.stats.maxBattery = this.stats.equippedPerk === 'Eveready' ? 140 : GameConfig.PLAYER.BATTERY_MAX;
+    this.stats.health = this.stats.maxHealth;
+    this.stats.sanity = this.stats.maxSanity;
+    this.stats.stamina = this.stats.maxStamina;
+    this.stats.battery = this.stats.maxBattery;
+    this.stats.oxygen = 100;
+    this.stats.isGrabbed = false;
+    this.stats.isHiding = false;
+    this.stats.isCrouched = false;
+    this.stats.isWounded = false;
+    this.stats.inCrawlspace = false;
+    this.stats.rageTier = 0;
+    this.stats.sanityGlitchIntensity = 0;
+    this.stats.stalkerProximity = 0;
+    this.stats.stalkerDistance = 30;
+    this.stats.heartRateBpm = 65;
+    this.stats.stressLevel = 0;
+    this.stats.detectionMeter = 0;
     this.stats.runStats.startTime = Date.now();
+
+    // Reset glitch & film degradation timers so gameplay starts crisp
+    this.glitchBurstTimer = 0;
+    this.glitchBurstPeak = 0;
+    this.glitchNextTimer = 18.0;
+    this.scratchActiveTimer = 0;
+    this.dustActiveTimer = 0;
+    this.hairActiveTimer = 0;
+    this.flashActiveTimer = 0;
+
+    // Plunge indoor lighting into true survival-horror darkness so the lantern/zippo actually matters
+    this.scene.environmentIntensity = 0.015;
+    if (this.moonLight) this.moonLight.intensity = 0.02;
+    if (this.ambientLight) this.ambientLight.intensity = 0.03;
+    this.panicCaptionShown = false;
+
+    // Turn on player's light source on spawn (Flashlight or Zippo if Zippo-Only mutator)
     this.flashlight.color.setHex(this.stats.isBlueLantern ? 0x48cae4 : 0xffecd1);
+    if (this.stats.soloMutators.zippoOnly) {
+      this.stats.isFlashlightOn = false;
+      this.flashlight.visible = false;
+      this.lanternBounceLight.intensity = 0;
+      this.stats.isZippoOn = true;
+      this.zippoLight.intensity = 2.8;
+    } else {
+      this.stats.isFlashlightOn = true;
+      this.flashlight.visible = true;
+      this.flashlight.intensity = 6.8;
+      this.lanternBounceLight.intensity = 0.55;
+      this.stats.isZippoOn = false;
+      this.zippoLight.intensity = 0;
+    }
+
     this.currentAct = 'Act1_Appalachian';
+    // Spawn on front porch facing -Z straight toward the lit Estate Foyer doorway (yaw = 0)
     this.camera.position.set(0, 1.7, 14);
-    this.yaw = Math.PI;
+    this.yaw = 0;
     this.pitch = 0;
+    this.cameraRoll = 0;
+    this.camera.quaternion.setFromEuler(new THREE.Euler(0, 0, 0, 'YXZ'));
+
+    // Spawn Stalker far away on Floor 2 (Linen Room, 2 floors up & >44m away) and patrol F2 first
+    this.stalker.group.position.set(-12, 9.0, -24);
+    this.stalker.group.rotation.set(0, 0, 0);
+    this.stalker.state = 'Patrol';
+    this.stalker.stage = 1;
+    this.stalker.stageTimer = 0;
+    this.stalker.isStunned = false;
+    this.stalker.stunTimer = 0;
+    this.stalker.lastKnownPosition = null;
+    this.stalker.setInitialPatrolTarget(new THREE.Vector3(12, 9.0, -18));
+    this.stalker.setRageTier(0);
+    this.ghostManager.clearAll();
+    this.soundSynth.updateHuntRadioBed(false, 0, 0);
+    this.soundSynth.updateWhisperProximity(false, 0, 0, 0, 0);
+
+    this.huntDirector.reset();
+    this.hidingLeanCtrl.reset();
+    this.phase12Director.reset();
+    this.phase12Director.registerMannequins(this.mannequinMeshes);
+    this.rotaryPhoneCallbackFired = false;
+    this.rotaryPhoneCallbackTimer = 46;
+    this.actCtrl.applyRunSeedAndCode(this.stats, this.interactiveObjects);
+    this.addJournalEntry(
+      'cipher',
+      'Cellar Padlock Cipher Lead',
+      `Field dossier note: Look for the 4-digit harvest ledger code across the Estate notes to unlock the B1 Cellar.`
+    );
+    const ctx = this.soundSynth.getContext();
+    if (ctx) this.acousticEngine.init(ctx);
+    this.acousticEngine.setAcousticZone('estate');
+    this.acousticEngine.setNightMode(this.settings.nightAudioMode);
     this.applyChapterSession(CHAPTER_1_MANIFEST);
+    this.phase12World.populateForAct(this.scene, 'Act1_Appalachian', this.interactiveObjects, DossierStore.load());
+    this.phase12Director.spawnDoppelganger(this.scene, Boolean(this.stats.soloMutators.doppelgangerPhantom));
+
+    // Wire Stalker Phase 12 vocalization & door-listening hooks (#68, #106)
+    this.stalker.onStateVocalization = (st, pos) => {
+      this.acousticEngine.playStalkerVocalization(st, pos.x, pos.y, pos.z);
+    };
+    this.stalker.onDoorListeningCue = () => {
+      this.acousticEngine.pushCaption('Heavy raspy breathing right outside the closed door...', 'Ahead', 'danger');
+    };
+    if (this.settings.sandboxDifficulty?.enabled) {
+      this.stalker.setSandboxMultipliers(
+        this.settings.sandboxDifficulty.stalkerSpeedMult,
+        this.settings.sandboxDifficulty.stalkerHearingMult
+      );
+    }
+
     this.saveCheckpoint();
     this.soundSynth.playThunder();
     this.notifyState();
@@ -1527,10 +2065,20 @@ export class HorrorEngine {
     this.isMenuCameraActive = false;
     this.currentAct = 'Act2_Gothic';
     this.camera.position.set(0, -3.5, -38);
-    this.yaw = Math.PI;
+    this.yaw = 0;
     this.pitch = 0;
-    this.scene.fog = new THREE.FogExp2(0x0a0c14, 0.055);
-    this.stalker.group.position.set(0, -5.0, -60);
+    this.cameraRoll = 0;
+    this.camera.quaternion.setFromEuler(new THREE.Euler(0, 0, 0, 'YXZ'));
+    this.scene.fog = new THREE.FogExp2(0x040509, 0.068);
+    this.scene.environmentIntensity = 0.012;
+    if (this.moonLight) this.moonLight.intensity = 0.01;
+    if (this.ambientLight) this.ambientLight.intensity = 0.025;
+    this.stalker.group.position.set(0, -5.0, -82);
+    // #70 Apply Adaptive Habit Counter learned from Act I
+    const counter = this.phase12Director.getAdaptiveCounter();
+    this.stats.dominantHabit = counter.dominantHabit;
+    this.stalker.setAdaptiveHabitCounters(counter.hidingCheckBoost, counter.crawlspaceAmbushBoost);
+    this.addJournalEntry('clue', `Adaptive Stalker Report (${counter.dominantHabit.toUpperCase()})`, counter.counterDescription);
     this.stalker.setWaypoints([
       new THREE.Vector3(0, -5.0, -45),
       new THREE.Vector3(-6, -5.0, -55),
@@ -1538,6 +2086,9 @@ export class HorrorEngine {
       new THREE.Vector3(0, -5.0, -70),
     ]);
     this.applyChapterSession(CHAPTER_2_MANIFEST);
+    this.phase12World.populateForAct(this.scene, 'Act2_Gothic', this.interactiveObjects, DossierStore.load());
+    this.acousticEngine.setAcousticZone('crypt');
+    this.decalsSystem?.populateStorytellingDecals('Act2_Gothic');
     this.saveCheckpoint();
     this.ghostManager.clearAll();
     this.soundSynth.playDoorCreak();
@@ -1552,8 +2103,11 @@ export class HorrorEngine {
     this.pitch = 0;
     this.isCrouching = false;
     this.stats.isCrouched = false;
-    this.scene.fog = new THREE.FogExp2(0x050608, 0.068);
-    this.stalker.group.position.set(0, -12.0, -140);
+    this.scene.fog = new THREE.FogExp2(0x020304, 0.082);
+    this.scene.environmentIntensity = 0.01;
+    if (this.moonLight) this.moonLight.intensity = 0.008;
+    if (this.ambientLight) this.ambientLight.intensity = 0.02;
+    this.stalker.group.position.set(0, -12.0, -158);
     this.stalker.advanceToStage2();
     this.stats.rageTier = Math.min(3, this.stats.rageTier + 1);
     this.stalker.setRageTier(this.stats.rageTier);
@@ -1568,6 +2122,10 @@ export class HorrorEngine {
       new THREE.Vector3(-12, -12.0, -158),
       new THREE.Vector3(12, -12.0, -158),
     ]);
+    this.phase12World.populateForAct(this.scene, 'Act3_AbyssalMine', this.interactiveObjects, DossierStore.load());
+    this.acousticEngine.setAcousticZone('mine');
+    this.decalsSystem?.populateStorytellingDecals('Act3_AbyssalMine');
+    this.saveCheckpoint();
     this.ghostManager.clearAll();
     this.soundSynth.playThunder();
     if (this.onPromptChange) {
@@ -1644,14 +2202,14 @@ export class HorrorEngine {
       this.stats.isGrabbed,
       this.settings.jumpscareIntensity
     );
-    let targetGrain = pp.grainOpacity + proximityFactor * 0.028;
-    let targetVignette = pp.vignetteStrength + proximityFactor * 0.12;
-    let targetJitter = proximityFactor > 0.45 ? (proximityFactor - 0.45) * 0.45 : 0.0;
+    let targetGrain = Math.min(0.11, pp.grainOpacity * 0.55 + proximityFactor * 0.02);
+    let targetVignette = Math.min(0.56, pp.vignetteStrength * 0.72 + proximityFactor * 0.1);
+    let targetJitter = proximityFactor > 0.65 ? (proximityFactor - 0.65) * 0.35 : 0.0;
 
     if (this.stats.isGrabbed) {
-      targetGrain = Math.max(0.135, pp.grainOpacity);
+      targetGrain = Math.max(0.135, pp.grainOpacity * 0.65);
       targetVignette = Math.max(0.62, pp.vignetteStrength);
-      targetJitter = 0.95;
+      targetJitter = 0.85;
     }
 
     // Dynamic Horror Vignette: scales edge darkness & cold blue corner tint with Sanity loss + Heart Rate
@@ -1703,66 +2261,69 @@ export class HorrorEngine {
       const deg = this.filmDegradationPass.uniforms;
       deg.uTime.value += dt;
 
-      const stressDrive = activeGameplay ? Math.min(1, sanityLoss * 0.65 + proximityFactor * 0.45) : 0.15;
-      deg.uDamageLevel.value = THREE.MathUtils.damp(deg.uDamageLevel.value, 0.22 + stressDrive * 0.55, 4, dt);
+      const stressDrive = activeGameplay ? Math.min(1, sanityLoss * 0.65 + proximityFactor * 0.45) : 0.08;
+      deg.uDamageLevel.value = THREE.MathUtils.damp(deg.uDamageLevel.value, 0.08 + stressDrive * 0.32, 4, dt);
 
       // Periodic Vertical Emulsion Scratches
       if (this.scratchActiveTimer > 0) {
         this.scratchActiveTimer = Math.max(0, this.scratchActiveTimer - dt);
-        deg.uScratchBurst.value = Math.min(1, this.scratchActiveTimer * 3.5);
+        deg.uScratchBurst.value = Math.min(0.65, this.scratchActiveTimer * 2.4);
       } else {
         deg.uScratchBurst.value = 0;
-        this.scratchNextTimer -= dt * (1.0 + stressDrive * 0.8);
+        this.scratchNextTimer -= dt * (0.7 + stressDrive * 0.8);
         if (this.scratchNextTimer <= 0) {
-          this.scratchActiveTimer = 0.65 + Math.random() * 1.15;
+          this.scratchActiveTimer = 0.45 + Math.random() * 0.65;
           deg.uScratchSeed.value = Math.random();
-          this.scratchNextTimer = 4.2 + Math.random() * 5.8;
+          this.scratchNextTimer = 7.5 + Math.random() * 9.0;
         }
       }
 
       // Periodic Dust Clusters & Pinhole Pops
       if (this.dustActiveTimer > 0) {
         this.dustActiveTimer = Math.max(0, this.dustActiveTimer - dt);
-        deg.uDustBurst.value = Math.min(1, this.dustActiveTimer * 3.0);
+        deg.uDustBurst.value = Math.min(0.55, this.dustActiveTimer * 2.0);
       } else {
         deg.uDustBurst.value = 0;
-        this.dustNextTimer -= dt * (1.0 + stressDrive * 0.7);
+        this.dustNextTimer -= dt * (0.7 + stressDrive * 0.6);
         if (this.dustNextTimer <= 0) {
-          this.dustActiveTimer = 0.5 + Math.random() * 0.9;
-          this.dustNextTimer = 2.8 + Math.random() * 4.5;
+          this.dustActiveTimer = 0.4 + Math.random() * 0.6;
+          this.dustNextTimer = 6.0 + Math.random() * 7.5;
         }
       }
 
       // Periodic Projector Gate Hair / Lint Fiber
       if (this.hairActiveTimer > 0) {
         this.hairActiveTimer = Math.max(0, this.hairActiveTimer - dt);
-        deg.uHairArtifact.value = Math.min(1, this.hairActiveTimer * 4.0);
+        deg.uHairArtifact.value = Math.min(0.6, this.hairActiveTimer * 3.0);
       } else {
         deg.uHairArtifact.value = 0;
         this.hairNextTimer -= dt;
         if (this.hairNextTimer <= 0) {
-          this.hairActiveTimer = 0.85 + Math.random() * 1.35;
+          this.hairActiveTimer = 0.6 + Math.random() * 0.8;
           const leftSide = Math.random() > 0.5;
           const topSide = Math.random() > 0.5;
           deg.uHairPos.value.set(
-            leftSide ? 0.06 + Math.random() * 0.16 : 0.78 + Math.random() * 0.16,
-            topSide ? 0.76 + Math.random() * 0.18 : 0.06 + Math.random() * 0.18
+            leftSide ? 0.06 + Math.random() * 0.14 : 0.8 + Math.random() * 0.14,
+            topSide ? 0.78 + Math.random() * 0.16 : 0.06 + Math.random() * 0.16
           );
           deg.uHairSeed.value = Math.random() * 6.28;
-          this.hairNextTimer = 7.5 + Math.random() * 9.0;
+          this.hairNextTimer = 14.0 + Math.random() * 14.0;
         }
       }
 
-      // Periodic 1-2 Frame Flash Frame / Splice Overexposure
-      if (this.flashActiveTimer > 0) {
+      // Optical Flash Frames only during extreme panic (grabbed or critically low sanity)
+      const allowFlashFrame = activeGameplay && (this.stats.isGrabbed || this.stats.sanity < 25);
+      if (allowFlashFrame && this.flashActiveTimer > 0) {
         this.flashActiveTimer = Math.max(0, this.flashActiveTimer - dt);
-        deg.uFlashFrame.value = Math.min(1, this.flashActiveTimer * 18.0);
+        deg.uFlashFrame.value = Math.min(0.45, this.flashActiveTimer * 12.0);
       } else {
         deg.uFlashFrame.value = 0;
-        this.flashNextTimer -= dt * (1.0 + stressDrive * 0.9);
-        if (this.flashNextTimer <= 0) {
-          this.flashActiveTimer = 0.055 + Math.random() * 0.045;
-          this.flashNextTimer = 8.5 + Math.random() * 11.5;
+        if (allowFlashFrame) {
+          this.flashNextTimer -= dt;
+          if (this.flashNextTimer <= 0) {
+            this.flashActiveTimer = 0.045 + Math.random() * 0.035;
+            this.flashNextTimer = 9.0 + Math.random() * 10.0;
+          }
         }
       }
     }
@@ -1771,6 +2332,7 @@ export class HorrorEngine {
   private triggerLightningFlash() {
     if (!this.lightningLight) return;
     this.lightningLight.intensity = 4.2;
+    this.decalsSystem?.onLightningStrike();
     this.soundSynth.playThunder();
 
     setTimeout(() => {
@@ -1787,8 +2349,21 @@ export class HorrorEngine {
   private update(dt: number) {
     const polled = this.inputSystem.poll();
     if (polled.pausePressed && !this.isMenuCameraActive && this.currentAct !== 'GameOver' && this.currentAct !== 'Victory') {
-      this.setPaused(!this.isPaused);
+      if (this.phase12Tactical.isPhotoModeActive()) {
+        this.togglePhotoMode();
+      } else {
+        this.setPaused(!this.isPaused);
+      }
     }
+    // #114 Photo Mode Free-Cam short-circuit (pauses simulation while letting camera fly freely)
+    if (polled.photoModePressed && !this.isMenuCameraActive && this.currentAct !== 'GameOver' && this.currentAct !== 'Victory') {
+      this.togglePhotoMode();
+    }
+    if (this.phase12Tactical.isPhotoModeActive()) {
+      this.phase12Tactical.updatePhotoModeCamera(dt, polled, this.camera);
+      return;
+    }
+
     if (this.isPaused) return;
     if (this.currentAct === 'GameOver' || this.currentAct === 'Victory') return;
 
@@ -1799,16 +2374,53 @@ export class HorrorEngine {
       if (polled.flashlightPressed) {
         this.toggleFlashlight();
       }
+      if (polled.mapPressed && this.onToggleMapUI) {
+        this.onToggleMapUI();
+      }
+      if (polled.journalPressed && this.onOpenJournalUI) {
+        this.onOpenJournalUI();
+      }
+      if (polled.chalkPressed) {
+        this.placeChalkMark();
+      }
+      if (polled.timerPressed) {
+        this.deployKitchenTimer();
+      }
+      if (polled.syringePressed) {
+        this.useAdrenalineSyringe();
+      }
+      if (polled.focusBeamPressed) {
+        this.toggleFlashlightBeamMode();
+      }
+      if (polled.pingWheelHeld !== this.lastPingWheelState) {
+        this.lastPingWheelState = polled.pingWheelHeld;
+        this.onPingWheelChange?.(polled.pingWheelHeld);
+      }
+      if (polled.quickSlotPressed) {
+        this.selectToolSlot(polled.quickSlotPressed);
+      }
       if (Math.abs(polled.lookDeltaX) > 0 || Math.abs(polled.lookDeltaY) > 0) {
         this.yaw -= polled.lookDeltaX;
         if (this.stats.isHiding) {
-          this.pitch = Math.max(-0.25, Math.min(0.25, this.pitch - polled.lookDeltaY));
-          this.yaw = Math.max(this.hidingBaseYaw - 0.65, Math.min(this.hidingBaseYaw + 0.65, this.yaw));
+          const peekSpan = this.stats.hidePeekAmount;
+          const maxPitch = 0.25 + peekSpan * 0.22;
+          const maxYaw = 0.65 + peekSpan * 0.62;
+          this.pitch = Math.max(-maxPitch, Math.min(maxPitch, this.pitch - polled.lookDeltaY));
+          this.yaw = Math.max(this.hidingBaseYaw - maxYaw, Math.min(this.hidingBaseYaw + maxYaw, this.yaw));
         } else {
           this.pitch = Math.max(-Math.PI / 2.2, Math.min(Math.PI / 2.2, this.pitch - polled.lookDeltaY));
         }
       }
     }
+
+    const hasActivePlayerLight =
+      (this.stats.isFlashlightOn && this.stats.battery > 0) || this.stats.isZippoOn;
+    const darknessFogBoost =
+      this.currentAct !== 'Lobby' && !hasActivePlayerLight && !this.stats.isGeneratorRestored
+        ? 0.058
+        : this.currentAct !== 'Lobby' && !hasActivePlayerLight
+          ? 0.028
+          : 0;
 
     if (this.activeChapterSession) {
       this.atmosphere.update(
@@ -1817,8 +2429,15 @@ export class HorrorEngine {
         this.ambientLight,
         [],
         this.activeChapterSession.manifest.rooms,
-        this.camera.position
+        this.camera.position,
+        darknessFogBoost
       );
+    }
+    if (this.currentAct !== 'Lobby' && this.ambientLight) {
+      const targetAmbient = hasActivePlayerLight
+        ? (this.stats.isGeneratorRestored ? 0.075 : 0.038)
+        : (this.stats.isGeneratorRestored ? 0.048 : 0.018);
+      this.ambientLight.intensity = THREE.MathUtils.damp(this.ambientLight.intensity, targetAmbient, 4.0, dt);
     }
     this.adaptiveAudio.updateThreatProximity(dt, this.stats.stalkerDistance, this.stats.sanity);
 
@@ -2014,43 +2633,56 @@ export class HorrorEngine {
         const baseCamY = this.computeTargetCamY();
         this.camera.position.y = baseCamY + Math.sin(this.bobTimer) * 0.04;
 
-        // Check Environmental Hazards
-        if (this.hazardCooldownTimer <= 0) {
-          for (const h of this.hazardZones) {
-            if (
-              this.camera.position.x >= h.minX &&
-              this.camera.position.x <= h.maxX &&
-              this.camera.position.z >= h.minZ &&
-              this.camera.position.z <= h.maxZ &&
-              (h.minY === undefined || this.camera.position.y >= h.minY) &&
-              (h.maxY === undefined || this.camera.position.y <= h.maxY)
-            ) {
+        // Check Environmental Hazards (#8: Rot traps, flooded crypt walkway, mine methane gas)
+        let inWaterNow = false;
+        let inGasNow = false;
+        for (const h of this.hazardZones) {
+          if (
+            this.camera.position.x >= h.minX &&
+            this.camera.position.x <= h.maxX &&
+            this.camera.position.z >= h.minZ &&
+            this.camera.position.z <= h.maxZ &&
+            (h.minY === undefined || this.camera.position.y >= h.minY) &&
+            (h.maxY === undefined || this.camera.position.y <= h.maxY)
+          ) {
+            if (h.type === 'water') {
+              inWaterNow = true;
+              if (this.hazardCooldownTimer <= 0) {
+                this.soundSynth.playWaterSplash();
+                this.stalker.notifyNoise(this.camera.position, this.isCrouching ? 10 : 20, this.camera.position);
+                this.acousticEngine.pushCaption('Water sloshing beneath your boots', undefined, 'warning');
+                this.hazardCooldownTimer = 0.75;
+              }
+            } else if (h.type === 'gas') {
+              inGasNow = true;
+              if (!this.stats.isHoldingBreath) {
+                this.stats.oxygen = Math.max(0, this.stats.oxygen - 28 * dt);
+                this.stats.health = Math.max(0, this.stats.health - 12 * dt);
+                if (this.hazardCooldownTimer <= 0) {
+                  this.acousticEngine.playOxygenGasp();
+                  this.acousticEngine.pushCaption('Toxic mine gas! Hold [Space] to hold breath', undefined, 'danger');
+                  this.hazardCooldownTimer = 2.0;
+                }
+              }
+            } else if (this.hazardCooldownTimer <= 0) {
               if (h.type === 'glass' && !this.isCrouching) {
                 this.soundSynth.playGlassCrunch();
                 this.stalker.notifyNoise(this.camera.position, 26, this.camera.position);
+                this.acousticEngine.pushCaption('Broken glass crunches loud', undefined, 'warning');
                 this.hazardCooldownTimer = 0.8;
               } else if (h.type === 'chains' && !this.isCrouching) {
                 this.soundSynth.playChainRattle();
                 this.stalker.notifyNoise(this.camera.position, 22, this.camera.position);
                 this.hazardCooldownTimer = 0.9;
-              } else if (h.type === 'water') {
-                // Flooded basement slowing & splashing (#13)
-                speed *= 0.75;
-                this.soundSynth.playWaterSplash();
-                this.stalker.notifyNoise(this.camera.position, 18, this.camera.position);
-                this.hazardCooldownTimer = 0.7;
               } else if (h.type === 'centipedes') {
-                // Scurrying Vermin pipe bang (#7)
                 this.soundSynth.playPipeClang();
                 this.stalker.notifyNoise(this.camera.position, 20, this.camera.position);
                 this.hazardCooldownTimer = 3.0;
               } else if (h.type === 'steam' && !this.stats.steamValveShut) {
-                // Scalding steam jet (#8)
-                this.stats.health = Math.max(0, this.stats.health - 20 * dt);
+                this.stats.health = Math.max(0, this.stats.health - 24 * dt);
                 this.soundSynth.playPipeSteam();
                 this.hazardCooldownTimer = 0.5;
               } else if (h.type === 'bonechime' && !this.isCrouching && !h.extraData?.disarmed) {
-                // Bone-chime doorway trap (#30)
                 this.soundSynth.playBoneChime();
                 this.emitNoise(this.camera.position, 26, 72);
                 this.hazardCooldownTimer = 1.5;
@@ -2058,16 +2690,49 @@ export class HorrorEngine {
             }
           }
         }
+        this.stats.inFloodedWater = inWaterNow;
+        this.stats.inGasPocket = inGasNow;
       } else {
         this.stats.stamina = Math.min(100, this.stats.stamina + 18 * dt);
         const baseCamY = this.computeTargetCamY();
         this.camera.position.y = THREE.MathUtils.damp(this.camera.position.y, baseCamY, 10, dt);
       }
     } else {
-      // Smoothly glide camera inside tight 1970s furniture (slide-under or squeeze)
-      this.camera.position.x = THREE.MathUtils.damp(this.camera.position.x, _hideTargetPos.x, 12, dt);
-      this.camera.position.y = THREE.MathUtils.damp(this.camera.position.y, _hideTargetPos.y, 12, dt);
-      this.camera.position.z = THREE.MathUtils.damp(this.camera.position.z, _hideTargetPos.z, 12, dt);
+      // Tactile Peeking While Hiding: Hold [W] to lean out / crack door, [A]/[D] to peek left or right
+      const hidePeek = this.hidingLeanCtrl.updateHidePeek({
+        dt,
+        isHiding: true,
+        peekForward: polled.forward || polled.sprint,
+        peekLeft: polled.left || polled.leanLeft,
+        peekRight: polled.right || polled.leanRight,
+      });
+      this.stats.hidePeekAmount = Number(hidePeek.peekAmount.toFixed(3));
+      this.stats.hidePeekSide = Number(hidePeek.peekSide.toFixed(3));
+
+      if (hidePeek.peekAmount > 0.25 && this.hidePeekCreakArmed) {
+        this.hidePeekCreakArmed = false;
+        this.soundSynth.playWoodCreak();
+      } else if (hidePeek.peekAmount < 0.08) {
+        this.hidePeekCreakArmed = true;
+      }
+
+      const baseHideFov = this.stats.hidingStyle === 'slide-under' ? 64 : 58;
+      this.targetFov = baseHideFov + hidePeek.fovBoost;
+
+      _forward.set(0, 0, -1).applyAxisAngle(new THREE.Vector3(0, 1, 0), this.hidingBaseYaw);
+      _side.set(1, 0, 0).applyAxisAngle(new THREE.Vector3(0, 1, 0), this.hidingBaseYaw);
+      const peekX = _hideTargetPos.x + _forward.x * hidePeek.forwardOffset + _side.x * hidePeek.lateralOffset;
+      const peekZ = _hideTargetPos.z + _forward.z * hidePeek.forwardOffset + _side.z * hidePeek.lateralOffset;
+
+      this.camera.position.x = THREE.MathUtils.damp(this.camera.position.x, peekX, 11, dt);
+      this.camera.position.y = THREE.MathUtils.damp(this.camera.position.y, _hideTargetPos.y, 11, dt);
+      this.camera.position.z = THREE.MathUtils.damp(this.camera.position.z, peekZ, 11, dt);
+    }
+
+    // Lethal health check from any hazard or attack
+    if (this.stats.health <= 0 && this.currentAct !== 'Lobby') {
+      this.triggerGameOver();
+      return;
     }
 
     // Smooth FOV contraction while hidden inside tight spaces
@@ -2119,9 +2784,13 @@ export class HorrorEngine {
       }
     }
 
-    // Zippo Lighter Position (#37)
+    // Zippo Lighter Position & Warm Flame Flicker (#37)
     if (this.stats.isZippoOn) {
       this.zippoLight.position.copy(this.camera.position);
+      const t = performance.now() * 0.012;
+      this.zippoLight.intensity = 2.55 + Math.sin(t) * 0.22 + Math.sin(t * 2.7) * 0.14;
+    } else {
+      this.zippoLight.intensity = 0;
     }
 
     // Weeping Tailoring Mannequins AI (#26)
@@ -2184,12 +2853,13 @@ export class HorrorEngine {
     else if (_moveDir.lengthSq() > 0.001) decibels = 42;
     this.stats.noiseLevelDb = Math.max(decibels, Math.round(this.noiseSpikeDb));
 
-    // Camera Orientation
-    const euler = new THREE.Euler(this.pitch, this.yaw, 0, 'YXZ');
+    // Camera Orientation (single YXZ Euler including damped lean roll — prevents XYZ gimbal flip glitch!)
+    const euler = new THREE.Euler(this.pitch, this.yaw, this.cameraRoll, 'YXZ');
     this.camera.quaternion.setFromEuler(euler);
 
     // 4. Update Flashlight Alignment, Progressive Battery Dimming & Depletion
     this.flashlight.position.copy(this.camera.position);
+    this.lanternBounceLight.position.copy(this.camera.position);
     this.camera.getWorldDirection(_rayDir);
     this.flashlightTarget.position.copy(this.camera.position).addScaledVector(_rayDir, 10);
 
@@ -2202,16 +2872,17 @@ export class HorrorEngine {
         this.stats.isFlashlightOn = false;
         this.flashlight.visible = false;
         this.flashlight.intensity = 0;
+        this.lanternBounceLight.intensity = 0;
         this.soundSynth.playFlashlightClick(false);
         if (this.onPromptChange) {
           this.onPromptChange('TOTAL DARKNESS — Battery Depleted (Find D-Cell Batteries or Hold [R])', null);
         }
       } else {
         const powerRatio = THREE.MathUtils.clamp(this.stats.battery / 100, 0, 1);
-        // Continuous progressive dimming as power drops
-        let targetIntensity = 0.22 + Math.pow(powerRatio, 1.35) * 2.88;
-        this.flashlight.distance = 10 + powerRatio * 29;
-        this.flashlight.angle = (Math.PI / 7.5) + powerRatio * (Math.PI / 5 - Math.PI / 7.5);
+        // Strong warm beam when charged, continuous dimming as power drops
+        let targetIntensity = 0.45 + Math.pow(powerRatio, 1.3) * 6.35;
+        this.flashlight.distance = 10 + powerRatio * 26;
+        this.flashlight.angle = (Math.PI / 7.5) + powerRatio * (Math.PI / 4.8 - Math.PI / 7.5);
 
         // Shift beam color from crisp tungsten/blue to dying amber filament below 35%
         const baseColor = this.stats.isBlueLantern ? _flashlightBlueColor : _flashlightBaseColor;
@@ -2233,7 +2904,10 @@ export class HorrorEngine {
         }
 
         this.flashlight.intensity = targetIntensity;
+        this.lanternBounceLight.intensity = Math.min(0.6, targetIntensity * 0.085);
       }
+    } else {
+      this.lanternBounceLight.intensity = 0;
     }
 
     if (this.stats.battery <= 0) {
@@ -2264,6 +2938,7 @@ export class HorrorEngine {
 
       const chapterNum: 1 | 2 | 3 =
         this.currentAct === 'Act2_Gothic' ? 2 : this.currentAct === 'Act3_AbyssalMine' ? 3 : 1;
+      const prevStalkerState = this.stalker.state;
       this.stalker.update(
         dt,
         this.camera.position,
@@ -2272,8 +2947,19 @@ export class HorrorEngine {
         _rayDir,
         () => this.handlePlayerCaught(),
         chapterNum,
-        this.stats.isHoldingBreath
+        this.stats.isHoldingBreath,
+        this.stats.isHiding && this.stats.hidePeekAmount > 0.35
       );
+      if (prevStalkerState !== 'Chase' && this.stalker.state === 'Chase') {
+        this.stats.runStats.timesSpotted++;
+        this.phase12Director.pushTimelinePoint(
+          this.camera.position.x,
+          this.camera.position.z,
+          this.stats.currentFloor,
+          'spotted'
+        );
+        this.acousticEngine.pushCaption('The Stalker spotted you — RUN or HIDE!', undefined, 'danger');
+      }
     }
 
     // 6. Update Biometrics (Sanity, Stress, Visual Glitches, Ghost Hallucinations, Heart Rate BPM & Proximity Radar)
@@ -2285,13 +2971,24 @@ export class HorrorEngine {
     if (this.currentAct !== 'Lobby' && distToStalker < 25) {
       this.stats.sanity = Math.max(0, this.stats.sanity - 10.5 * sanityDrainMult * dt);
     } else if (this.stats.battery <= 0 || !this.stats.isFlashlightOn) {
-      const darkRate = this.stats.isZippoOn ? 0.9 : 2.3;
+      const darkRate = this.stats.isZippoOn ? 1.1 : 4.2;
       this.stats.sanity = Math.max(0, this.stats.sanity - darkRate * sanityDrainMult * dt);
     } else if (this.stats.battery < 22) {
       // Dying flickering flashlight fails to calm nerves
-      this.stats.sanity = Math.max(0, this.stats.sanity - 1.1 * sanityDrainMult * dt);
+      this.stats.sanity = Math.max(0, this.stats.sanity - 1.4 * sanityDrainMult * dt);
     } else {
       this.stats.sanity = Math.min(100, this.stats.sanity + 3.8 * dt);
+    }
+
+    // Total sanity collapse in the dark causes cardiac panic damage (can be fatal!)
+    if (this.currentAct !== 'Lobby' && this.stats.sanity <= 0.1) {
+      this.stats.health = Math.max(0, this.stats.health - 2.8 * dt);
+      if (!this.panicCaptionShown) {
+        this.panicCaptionShown = true;
+        this.acousticEngine.pushCaption('Your mind breaks in the dark — turn on a light or drink Laudanum!', undefined, 'danger');
+      }
+    } else if (this.stats.sanity > 15) {
+      this.panicCaptionShown = false;
     }
 
     const proximityRadar = this.currentAct !== 'Lobby'
@@ -2331,24 +3028,30 @@ export class HorrorEngine {
     );
     this.stats.stressLevel = stressLevel;
 
-    // Periodic Visual Glitch Bursts (random baseline, much more frequent under high stress or low battery)
+    // Periodic Visual Glitch Bursts — strictly gated to genuine low sanity, critical battery, or imminent danger
     if (this.currentAct !== 'Lobby') {
-      const triggerDrive = THREE.MathUtils.clamp(stressLevel * 0.7 + lowBatteryStress * 0.65, 0, 1);
+      const inGlitchDanger = this.stats.sanity < 45 || this.stats.battery < 18 || proximityRadar > 0.78;
+      const triggerDrive = inGlitchDanger
+        ? THREE.MathUtils.clamp(stressLevel * 0.7 + lowBatteryStress * 0.55, 0, 1)
+        : 0;
       if (this.glitchBurstTimer > 0) {
         this.glitchBurstTimer = Math.max(0, this.glitchBurstTimer - dt);
         this.stats.sanityGlitchIntensity = this.glitchBurstPeak * Math.min(1, this.glitchBurstTimer * 3.0);
       } else {
         this.stats.sanityGlitchIntensity = 0;
-        this.glitchNextTimer -= dt * (0.75 + triggerDrive * 2.8);
-        if (this.glitchNextTimer <= 0) {
-          // Random glitch roll scales with stress and near-depleted battery
-          if (Math.random() <= 0.32 + triggerDrive * 0.68) {
-            this.glitchBurstTimer = 0.28 + triggerDrive * 0.48;
-            this.glitchBurstPeak = 0.38 + triggerDrive * 0.58;
-            this.stats.sanityGlitchIntensity = this.glitchBurstPeak;
-            this.soundSynth.playSanityGlitchSound(this.glitchBurstPeak);
+        if (inGlitchDanger) {
+          this.glitchNextTimer -= dt * (0.75 + triggerDrive * 1.8);
+          if (this.glitchNextTimer <= 0) {
+            if (Math.random() <= 0.25 + triggerDrive * 0.55) {
+              this.glitchBurstTimer = 0.22 + triggerDrive * 0.28;
+              this.glitchBurstPeak = 0.16 + triggerDrive * 0.30;
+              this.stats.sanityGlitchIntensity = this.glitchBurstPeak;
+              this.soundSynth.playSanityGlitchSound(this.glitchBurstPeak);
+            }
+            this.glitchNextTimer = THREE.MathUtils.lerp(16.0, 5.5, triggerDrive) + Math.random() * 4.0;
           }
-          this.glitchNextTimer = THREE.MathUtils.lerp(13.5, 2.8, triggerDrive) + Math.random() * 3.5;
+        } else {
+          this.glitchNextTimer = Math.max(this.glitchNextTimer, 8.0);
         }
       }
 
@@ -2379,10 +3082,380 @@ export class HorrorEngine {
         this.glitchBurstPeak = Math.max(this.glitchBurstPeak, 0.9);
         this.stats.sanityGlitchIntensity = this.glitchBurstPeak;
       }
+      if (ghostResult.mimicDoorKnock) {
+        this.soundSynth.playDoorCreak();
+        this.acousticEngine.pushCaption('Hollow knocking behind a nearby door...', undefined, 'warning');
+      }
     } else {
       this.stats.sanityGlitchIntensity = 0;
       this.stats.activeGhostCount = 0;
     }
+
+    // 6b. Phase 11 Integrated Subsystems: HuntDirector, Floor Culling, Viewmodel, AcousticEngine, Decals, Lean, Holdout
+    const nowSec = performance.now() / 1000;
+    this.decalsSystem?.update(dt);
+    this.toolsCtrl.updatePoweredSconces(dt, this.poweredSconces);
+
+    if (this.currentAct === 'Act1_Appalachian') {
+      const activeFloor = this.toolsCtrl.updateFloorCulling(this.camera.position.y, this.floorGroups);
+      this.stats.currentFloor = activeFloor;
+      this.actCtrl.recordFloorTime(this.stats, activeFloor, dt);
+
+      // Track current Estate room for Blueprint Map & Stalker Heatmap (#2, #52)
+      for (const rm of ESTATE_ROOMS) {
+        if (
+          rm.floor === activeFloor &&
+          this.camera.position.x >= rm.minX &&
+          this.camera.position.x <= rm.maxX &&
+          this.camera.position.z >= rm.minZ &&
+          this.camera.position.z <= rm.maxZ
+        ) {
+          this.stats.currentRoomId = rm.id;
+          this.stats.currentRoomName = rm.name;
+          if (!this.stats.visitedRooms.includes(rm.id)) {
+            this.stats.visitedRooms.push(rm.id);
+          }
+          this.huntDirector.recordRoomPresence(rm.id, dt);
+          break;
+        }
+      }
+    }
+
+    if (this.currentAct !== 'Lobby') {
+      // Dynamic Hunt Director pacing (#1)
+      const dirOut = this.huntDirector.tick({
+        dt,
+        stalkerDistance: distToStalker,
+        playerStress: stressLevel,
+        playerNoiseDb: this.stats.noiseLevelDb,
+        isPlayerHiding: this.stats.isHiding,
+        isRelentless: this.stats.soloMutators.relentlessStalker,
+      });
+      this.stats.directorPhase = dirOut.phase;
+      this.stalker.setDirectorMultipliers(dirOut.patrolSpeedMultiplier, dirOut.aggressionMultiplier);
+
+      // Soft line-of-sight detection meter (#6)
+      const det = this.huntDirector.tickDetection({
+        dt,
+        hasLineOfSight: this.stalker.state === 'Chase' || (distToStalker < 14 && !this.stats.isHiding),
+        distance: distToStalker,
+        isCrouching: this.isCrouching,
+        isFlashlightOn: this.stats.isFlashlightOn,
+        isZippoOn: this.stats.isZippoOn,
+        isHiding: this.stats.isHiding,
+        bloodhoundPenalty: this.stats.equippedPerk === 'Bloodhound',
+      });
+      this.stats.detectionMeter = Math.round(det.meter);
+
+      // Blood trail drops & Stalker tracking when wounded (#7)
+      if (this.stats.isWounded) {
+        this.bloodTrailTimer -= dt;
+        if (this.bloodTrailTimer <= 0) {
+          this.bloodTrailTimer = 2.8;
+          this.decalsSystem?.dropBloodTrail(
+            new THREE.Vector3(this.camera.position.x, this.camera.position.y - 1.65, this.camera.position.z),
+            nowSec
+          );
+          const fresh = this.decalsSystem?.getLatestBloodTrail(nowSec);
+          if (fresh) this.stalker.investigateBloodTrail(fresh);
+        }
+      }
+
+      // Check thrown bottle glass shard footsteps (#34)
+      if (this.decalsSystem?.isOnBottleShards(this.camera.position) && !this.isCrouching && this.hazardCooldownTimer <= 0) {
+        this.hazardCooldownTimer = 1.4;
+        this.soundSynth.playGlassCrunch();
+        this.emitNoise(this.camera.position, 22, 68);
+        this.acousticEngine.pushCaption('Shattered bottle glass crunches underfoot', undefined, 'warning');
+      }
+
+      // Interactive Door Bracing (#10) when holding interact near closed door while Stalker is close
+      const nearClosedDoor =
+        this.currentTargetObject?.type === 'Door' && !this.currentTargetObject.extraData?.isOpen;
+      const brace = this.hidingLeanCtrl.tickDoorBrace({
+        dt,
+        holding: Boolean(nearClosedDoor && polled.interactHeld && distToStalker < 5.5),
+        stamina: this.stats.stamina,
+      });
+      this.stats.isHoldingDoor = brace.active;
+      this.stats.doorBraceProgress = brace.progress;
+      if (brace.active) {
+        this.stats.stamina = Math.max(0, this.stats.stamina - brace.staminaDrain);
+        this.stalker.applyDoorBraceDelay(dt);
+      }
+
+      // Steam Valve tactile hold-to-turn progress (#32)
+      if (this.currentTargetObject?.type === 'SteamValve' && !this.stats.steamValveShut) {
+        const vRes = this.hidingLeanCtrl.tickSteamValve({
+          dt,
+          holdingInteract: polled.interactHeld,
+          steadyHandsPerk: this.stats.equippedPerk === 'SteadyHands',
+        });
+        this.stats.valveTurnProgress = vRes.progress;
+        if (vRes.noiseDb > 0) this.emitNoise(this.camera.position, 24, vRes.noiseDb);
+        if (vRes.completed) {
+          this.handleInteraction(false);
+        }
+      } else {
+        this.stats.valveTurnProgress = 0;
+      }
+
+      // Oxygen gasp alert if oxygen drops to 0 while holding breath (#46)
+      if (this.prevOxygen > 1 && this.stats.oxygen <= 0.5 && this.stats.isHoldingBreath) {
+        this.acousticEngine.playOxygenGasp();
+        this.emitNoise(this.camera.position, 18, 62);
+      }
+      this.prevOxygen = this.stats.oxygen;
+
+      // Act III Surface Extraction Lift holdout tick (#28)
+      if (this.stats.mineHoldoutActive) {
+        const arrived = this.actCtrl.tickMineHoldout(this.stats, dt);
+        if (arrived) {
+          this.soundSynth.playBreakerClunk();
+          this.acousticEngine.pushCaption('Surface Extraction Lift has arrived!', 'Ahead', 'info');
+          if (this.onPromptChange) {
+            this.onPromptChange('EXTRACTION LIFT READY! Activate Lift Switch [E] to Escape!', null);
+          }
+        }
+      }
+
+      // Crawlspace Rage Tier 2+ Ambush (#3)
+      if (this.stats.inCrawlspace && this.stats.rageTier >= 2) {
+        this.stalker.triggerCrawlspaceAmbush(this.camera.position);
+      }
+
+      // AcousticEngine update (reverb zone, overhead creaks, 3-stem music, tinnitus, radio floor static, captions)
+      const pFloorIdx = StalkerEntity.getFloorIndex(this.camera.position.y);
+      const sFloorIdx = StalkerEntity.getFloorIndex(this.stalker.group.position.y);
+      const floorDelta = sFloorIdx - pFloorIdx;
+      this.stats.stalkerSameFloor = floorDelta === 0 && distToStalker < 28;
+      this.acousticEngine.setAcousticZone(
+        this.stats.inCrawlspace
+          ? 'crawlspace'
+          : this.currentAct === 'Act2_Gothic'
+          ? 'crypt'
+          : this.currentAct === 'Act3_AbyssalMine'
+          ? 'mine'
+          : 'estate'
+      );
+      this.acousticEngine.update({
+        dt,
+        stalkerState: this.stalker.stateMachine.getState(),
+        stalkerDistance: distToStalker,
+        stalkerFloorDelta: floorDelta,
+        stalkerPan: 0,
+        isHoldingBreath: this.stats.isHoldingBreath,
+        oxygenRatio: this.stats.oxygen / 100,
+        inEstate: this.currentAct === 'Act1_Appalachian',
+      });
+      this.acousticEngine.setHidingInteriorMuffle(this.stats.isHiding); // #108
+      this.acousticEngine.updateBatteryWhine(this.stats.battery, this.stats.isFlashlightOn); // #109
+
+      // #103 Window & Attic Roof Rain Proximity Gain
+      const nearWindow = Math.abs(this.camera.position.x) > 12.5 || this.stats.currentFloor === 'F3';
+      const weatherSpec = Phase12DirectorAndHabits.getWeatherStage(this.stats.fusesCollected);
+      this.stats.weatherStage = weatherSpec.stage;
+      this.acousticEngine.setRainProximityGain(
+        this.currentAct === 'Act1_Appalachian' && nearWindow ? weatherSpec.rainDensity : 0
+      );
+
+      // #101 Low-sanity binaural whisper pulse
+      this.sanityWhisperTimer -= dt;
+      if (this.sanityWhisperTimer <= 0) {
+        this.sanityWhisperTimer = 8.5;
+        this.acousticEngine.playBinauralSanityWhisper(this.stats.sanity);
+      }
+
+      // #105 Interactive Rotary Phone Eerie Callback once per Act I run
+      if (this.currentAct === 'Act1_Appalachian' && !this.rotaryPhoneCallbackFired) {
+        this.rotaryPhoneCallbackTimer -= dt;
+        if (this.rotaryPhoneCallbackTimer <= 0) {
+          this.rotaryPhoneCallbackFired = true;
+          this.stats.rotaryPhoneRinging = true;
+          this.acousticEngine.playRotaryPhoneRing();
+          this.emitNoise(new THREE.Vector3(0, 1.2, -6), 22, 64);
+        }
+      }
+
+      // #107 Act III Mine Timber Stress Groans
+      if (this.currentAct === 'Act3_AbyssalMine') {
+        this.mineTimberGroanTimer -= dt;
+        if (this.mineTimberGroanTimer <= 0) {
+          this.mineTimberGroanTimer = this.stats.mineHoldoutActive ? 5.5 : 15;
+          this.acousticEngine.playMineTimberGroan(this.stats.mineHoldoutActive ? 1.0 : 0.6);
+        }
+        if (this.stats.mineHoldoutActive) {
+          this.stalker.setMineHoldoutFlanking(true); // #66
+        }
+      }
+
+      // #61, #62, #67, #69, #70, #113 Phase 12 Director & Habits
+      this.camera.getWorldDirection(_rayDir);
+      this.phase12Director.recordHabitTick(dt, this.stats.isHiding, this.isSprinting, this.stats.inCrawlspace);
+      this.phase12Director.recordBreadcrumb(dt, this.camera.position.x, this.camera.position.z, this.stats.currentFloor);
+      this.stats.runTimeline = this.phase12Director.getTimeline();
+      this.stats.dominantHabit = this.phase12Director.getAdaptiveCounter().dominantHabit;
+      this.stats.stalkerInjuredTimer = Number(this.stalker.injuredLimpTimer.toFixed(1));
+      this.stats.stalkerDoorListening = this.stalker.isDoorListening;
+
+      this.phase12Director.updateLightSabotage(dt, this.stats.rageTier, this.stalker.group.position, this.scene, () => {
+        this.soundSynth.playBreakerClunk();
+        this.acousticEngine.pushCaption('Hallway lights tripped out by Stalker!', undefined, 'danger');
+      });
+      this.phase12Director.updateAcousticMimicry(dt, this.stats.sanity, this.stalker.group.position, (kind) => {
+        if (kind === 'radio') this.soundSynth.playRadioMimic();
+        else this.soundSynth.playBarricadeThud();
+        this.acousticEngine.pushCaption(
+          kind === 'radio' ? 'Distant static mimicking safe-house radio...' : 'Muffled knocking behind nearby wall...',
+          undefined,
+          'warning'
+        );
+      });
+      this.phase12Director.updateMannequins(dt, this.camera.position, _rayDir, this.lightningLight.intensity > 0.5);
+      const dop = this.phase12Director.updateDoppelganger(dt, this.camera.position, this.stats.currentFloor, _rayDir);
+      this.stats.doppelgangerActive = dop.active;
+      this.stats.doppelgangerFloor = dop.floor;
+      if (dop.sanityDrain > 0) {
+        this.stats.sanity = Math.max(0, this.stats.sanity - dop.sanityDrain);
+      }
+
+      // #71-#89 Phase 12 World Systems tick
+      const worldRes = this.phase12World.update(
+        dt,
+        nowSec,
+        this.camera.position,
+        this.isSprinting,
+        this.stalker.group.position,
+        weatherSpec.rainDensity,
+        Math.min(1, this.lightningLight.intensity / 4),
+        {
+          onClutterTipped: (pos) => {
+            this.soundSynth.playBottleShatter();
+            this.emitNoise(pos, 26, 70);
+            this.acousticEngine.pushCaption('Knocked over wooden clutter — loud clatter!', undefined, 'warning');
+          },
+          onClockChime: () => {
+            this.stats.clockMaskTimer = 10.0;
+            this.acousticEngine.pushCaption('Grandfather clock chimes — footsteps masked 10s', undefined, 'info');
+          },
+          onGramophoneTick: (pos) => {
+            this.stalker.notifyNoise(pos, 48, this.camera.position);
+          },
+        }
+      );
+      this.stats.gramophonePlaying = worldRes.gramophonePlaying;
+      this.stats.clockMaskTimer = Math.max(0, this.stats.clockMaskTimer - dt);
+
+      // #92 Kitchen Timer countdown
+      this.stats.activeTimerCountdown = Number(
+        this.phase12Tactical
+          .updateKitchenTimer(
+            dt,
+            this.scene,
+            () => this.acousticEngine.playTumblerClick(false),
+            (pos) => {
+              this.acousticEngine.playRotaryPhoneRing();
+              this.emitNoise(pos, 52, 92);
+              this.acousticEngine.pushCaption('Wind-up Kitchen Timer rings violently — Stalker drawn!', undefined, 'info');
+            }
+          )
+          .toFixed(1)
+      );
+
+      // #93 Adrenaline Syringe Buff
+      if (this.stats.adrenalineBuffTimer > 0) {
+        this.stats.adrenalineBuffTimer = Math.max(0, this.stats.adrenalineBuffTimer - dt);
+        this.stats.stamina = this.stats.maxStamina;
+      }
+
+      // #94 Bandage 2.5s Channeled Wrap
+      const bRes = this.phase12Tactical.updateBandageChannel(dt, this.isSprinting);
+      this.stats.bandageChannelProgress = Number(bRes.progress.toFixed(2));
+      if (bRes.completed && this.stats.bandagesCount > 0) {
+        this.stats.bandagesCount--;
+        this.stats.isWounded = false;
+        this.stats.health = Math.min(100, this.stats.health + 45);
+        this.acousticEngine.pushCaption('Bandage wrap complete — bleeding stopped', undefined, 'info');
+      } else if (bRes.cancelled) {
+        this.acousticEngine.pushCaption('Bandage wrap cancelled by sprinting!', undefined, 'warning');
+      }
+
+      // #97 Inventory Weight Noise Penalty + #75 Lens Glare + #77 Mud Vignette
+      this.stats.inventoryWeightDb = Phase12TacticalController.computeInventoryWeightDb({
+        bottles: this.stats.throwableBottles,
+        flares: this.stats.flaresCount,
+        planks: this.stats.barricadePlanks,
+        timers: this.stats.kitchenTimersCount,
+      });
+      if (this.stats.inFloodedWater && !this.stats.sumpPumpDrained) {
+        this.stats.mudVignetteTimer = Math.min(3.5, this.stats.mudVignetteTimer + dt * 2.0);
+      } else {
+        this.stats.mudVignetteTimer = Math.max(0, this.stats.mudVignetteTimer - dt * 0.65);
+      }
+      this.stats.lensGlareIntensity =
+        this.stats.isFlashlightOn && (this.stats.inFloodedWater || this.stats.flashlightBeamMode === 'tight')
+          ? 0.42
+          : 0.08;
+
+      // Clear expired Co-op ping (#118)
+      if (this.stats.activeCoopPing && Date.now() > this.stats.activeCoopPing.expiresAt) {
+        this.stats.activeCoopPing = null;
+      }
+
+      // #116 WebGL FPS & Draw-Call Performance Monitor + Auto-Adaptive DPR
+      if (this.renderer) {
+        const perf = this.phase12Tactical.updatePerformanceMetrics(
+          dt,
+          this.renderer,
+          this.settings.autoAdaptiveQuality && !this.isSoftwareGl
+        );
+        this.stats.perfFps = perf.fps;
+        this.stats.perfDrawCalls = perf.drawCalls;
+      }
+
+      this.stats.soundCaptions = this.acousticEngine.getActiveCaptions();
+    }
+
+    // Corner Leaning (#38) & Hiding Peek Roll
+    const lean = this.hidingLeanCtrl.updateLean({
+      dt,
+      leanLeft: polled.leanLeft,
+      leanRight: polled.leanRight,
+      isHiding: this.stats.isHiding,
+    });
+    this.stats.leanAmount = lean.leanAmount;
+    if (!this.stats.isHiding) {
+      this.stats.hidePeekAmount = 0;
+      this.stats.hidePeekSide = 0;
+    }
+    if (!this.stats.isGrabbed && !this.isMenuCameraActive) {
+      const targetRoll = this.stats.isHiding ? -this.stats.hidePeekSide * 0.14 : lean.rollRad;
+      this.cameraRoll = THREE.MathUtils.damp(this.cameraRoll, targetRoll, 10, dt);
+      const leanEuler = new THREE.Euler(this.pitch, this.yaw, this.cameraRoll, 'YXZ');
+      this.camera.quaternion.setFromEuler(leanEuler);
+    }
+
+    // Update 3D First-Person Viewmodel (#11, #14, #20)
+    const isColdZone =
+      this.currentAct === 'Act2_Gothic' ||
+      (this.currentAct === 'Act1_Appalachian' && this.camera.position.y < -1.5);
+    this.viewmodel?.update({
+      dt,
+      time: nowSec,
+      lookDeltaX: polled.lookDeltaX,
+      lookDeltaY: polled.lookDeltaY,
+      isMoving: polled.forward || polled.backward || polled.left || polled.right,
+      isSprinting: this.isSprinting,
+      isCrouching: this.isCrouching,
+      isHiding: this.stats.isHiding,
+      isFlashlightOn: this.stats.isFlashlightOn,
+      isZippoOn: this.stats.isZippoOn,
+      isBlueLantern: this.stats.isBlueLantern,
+      batteryRatio,
+      isColdZone,
+      isHoldingBreath: this.stats.isHoldingBreath,
+      qualityLow: this.isSoftwareGl || this.settings.quality === 'low',
+    });
 
     this.soundSynth.updateSanityAudio(this.stats.sanity, distToStalker, dt);
 
@@ -2438,6 +3511,18 @@ export class HorrorEngine {
       return;
     }
 
+    // Pull player out of hiding if caught peeking or gasping
+    if (this.stats.isHiding) {
+      this.stats.isHiding = false;
+      this.stats.hidingSpotId = null;
+      this.stats.hidingStyle = null;
+      this.stats.hidingFurnitureName = null;
+      this.stats.hidePeekAmount = 0;
+      this.stats.hidePeekSide = 0;
+      this.camera.position.copy(this.preHidePosition);
+      this.targetFov = this.settings.fov || 70;
+    }
+
     // Enter interactive Grab Struggle Minigame
     this.stats.isGrabbed = true;
     this.keys = {};
@@ -2466,14 +3551,11 @@ export class HorrorEngine {
     }
   }
 
-  public resolveGrabEscape(escaped: boolean) {
+  public resolveGrabEscape(escaped: boolean, unharmed: boolean = false) {
     this.stats.isGrabbed = false;
 
-    if (escaped) {
-      this.soundSynth.playStalkerStunRecoil();
-      this.stalker.stun(4.8);
-
-      // Push player safely back from the Stalker using wall collision resolution
+    // Push player back from the Stalker using wall collision resolution
+    const pushAwayFromStalker = (pushDist: number) => {
       _pushDir.subVectors(this.camera.position, this.stalker.group.position);
       _pushDir.y = 0;
       if (_pushDir.lengthSq() < 0.001) {
@@ -2482,50 +3564,67 @@ export class HorrorEngine {
         _pushDir.normalize();
       }
       const currentPos = this.camera.position.clone();
-      const desiredPos = currentPos.clone().addScaledVector(_pushDir, 5.5);
+      const desiredPos = currentPos.clone().addScaledVector(_pushDir, pushDist);
       this.resolveCollisions(desiredPos, currentPos, 0.45);
       this.camera.position.x = desiredPos.x;
       this.camera.position.z = desiredPos.z;
       this.pitch = 0;
+    };
 
-      this.stats.isWounded = true;
-      this.stats.health = Math.max(12, this.stats.health - 28);
-      this.stats.sanity = Math.max(0, this.stats.sanity - 14);
-      this.stats.runStats.damageTaken += 28;
+    if (escaped) {
+      const dmg = unharmed ? 0 : 15;
+      if (dmg > 0) {
+        this.stats.health = Math.max(0, this.stats.health - dmg);
+        this.stats.runStats.damageTaken += dmg;
+        if (this.stats.health <= 0) {
+          this.triggerGameOver();
+          return;
+        }
+      }
+
+      this.soundSynth.playStalkerStunRecoil();
+      this.stalker.stun(4.5);
+      pushAwayFromStalker(5.5);
+
+      this.stats.sanity = Math.max(0, this.stats.sanity - (unharmed ? 4 : 12));
       this.grabImmunityTimer = 2.4;
 
       if (this.onPromptChange) {
-        this.onPromptChange('TORE FREE FROM THE STALKER! RUN!', null);
+        this.onPromptChange(
+          unharmed
+            ? 'FLASH COUNTER! Stalker Blinded — RUN!'
+            : `BROKE FREE! (-15 HP · ${Math.round(this.stats.health)} HP left) — RUN!`,
+          null
+        );
       }
       this.notifyState();
       return;
     }
 
-    // Failed escape: Solo Adrenaline saves once, otherwise Game Over
-    if (this.stats.isSolo && !this.stats.adrenalineUsed) {
-      this.stats.adrenalineUsed = true;
-      this.soundSynth.playJumpscareStinger();
-      this.stalker.stun(3.8);
+    // Lost the grab struggle: Stalker mauls you for 50 HP — kills you if HP hits 0!
+    const lossDamage = 50;
+    this.stats.health = Math.max(0, this.stats.health - lossDamage);
+    this.stats.runStats.damageTaken += lossDamage;
+    this.stats.isWounded = true;
+    this.stats.sanity = Math.max(0, this.stats.sanity - 24);
+    this.soundSynth.playJumpscareStinger();
 
-      _pushDir.subVectors(this.camera.position, this.stalker.group.position);
-      _pushDir.y = 0;
-      if (_pushDir.lengthSq() < 0.001) _pushDir.set(0, 0, 1);
-      else _pushDir.normalize();
-      const currentPos = this.camera.position.clone();
-      const desiredPos = currentPos.clone().addScaledVector(_pushDir, 7.5);
-      this.resolveCollisions(desiredPos, currentPos, 0.45);
-      this.camera.position.x = desiredPos.x;
-      this.camera.position.z = desiredPos.z;
-
-      this.grabImmunityTimer = 2.4;
-      if (this.onPromptChange) {
-        this.onPromptChange('ADRENALINE SURGE! LAST CHANCE!', null);
-      }
-      this.notifyState();
+    if (this.stats.health <= 0) {
+      this.triggerGameOver();
       return;
     }
 
-    this.triggerGameOver();
+    // Survive the mauling badly wounded — brief recoil so you can desperately sprint or hide
+    this.stalker.stun(3.0);
+    pushAwayFromStalker(5.8);
+    this.grabImmunityTimer = 2.5;
+    if (this.onPromptChange) {
+      this.onPromptChange(
+        `MAULED! -50 HP (${Math.round(this.stats.health)} HP left) — RUN OR HIDE!`,
+        null
+      );
+    }
+    this.notifyState();
   }
 
   private triggerGameOver() {
@@ -2564,12 +3663,18 @@ export class HorrorEngine {
     this.camera.position.set(0, 2.2, 21);
     this.yaw = 0;
     this.pitch = 0;
-    this.scene.fog = new THREE.FogExp2(0x06080b, 0.045);
+    this.scene.fog = new THREE.FogExp2(0x030406, 0.055);
+    this.scene.environmentIntensity = 0.08;
+    if (this.moonLight) this.moonLight.intensity = 0.35;
+    if (this.ambientLight) this.ambientLight.intensity = 0.16;
     this.flashlight.visible = false;
-    this.flashlight.intensity = 2.8;
-    this.flashlight.distance = 38;
-    this.flashlight.angle = Math.PI / 5;
+    this.flashlight.intensity = 6.8;
+    this.flashlight.distance = 34;
+    this.flashlight.angle = Math.PI / 4.8;
     this.flashlight.color.setHex(0xffecd1);
+    this.lanternBounceLight.intensity = 0;
+    this.zippoLight.intensity = 0;
+    this.panicCaptionShown = false;
     this.stalker.group.position.set(0, 0, 4.5);
     this.stalker.group.rotation.y = 0;
     this.stalker.state = 'Patrol';
@@ -2595,6 +3700,10 @@ export class HorrorEngine {
     this.dustActiveTimer = 0;
     this.hairActiveTimer = 0;
     this.flashActiveTimer = 0;
+    this.phase12World.dispose(this.scene);
+    this.phase12Director.disposeDoppelganger(this.scene);
+    this.phase12Director.reset();
+    this.phase12Tactical.dispose(this.scene);
     this.notifyState();
   }
 
@@ -2604,8 +3713,12 @@ export class HorrorEngine {
     if (this.softwareTimerId) clearTimeout(this.softwareTimerId);
     window.removeEventListener('resize', this.onResize);
     this.inputSystem.detach();
+    this.phase12World.dispose(this.scene);
+    this.phase12Director.disposeDoppelganger(this.scene);
+    this.phase12Tactical.dispose(this.scene);
     this.renderSystem?.dispose();
     this.ghostManager?.dispose();
+    this.viewmodel?.dispose();
     this.soundSynth.dispose();
     if (this.filmGrainPass) this.filmGrainPass.dispose();
     if (this.filmDegradationPass) this.filmDegradationPass.dispose();

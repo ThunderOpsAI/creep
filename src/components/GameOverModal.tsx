@@ -1,6 +1,7 @@
 import React from 'react';
 import { Skull, RotateCcw, BookOpen } from 'lucide-react';
 import { GameStats } from '../game/systems/GameState';
+import { RunReplayMap } from './RunReplayMap';
 
 interface GameOverModalProps {
   stats: GameStats;
@@ -64,6 +65,11 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({ stats, onRestart, 
               <span className="font-bold text-red-800">GRADE {stats.runStats.finalRank || 'F'}</span>
             </div>
           </div>
+        </div>
+
+        {/* #113 Interactive 5-Floor Run Timeline & Heatmap Replay */}
+        <div className="mb-5">
+          <RunReplayMap timeline={stats.runTimeline} />
         </div>
 
         {/* Buttons */}

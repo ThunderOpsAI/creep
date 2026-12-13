@@ -37,12 +37,10 @@ function HidingClient.Init()
     end)
 
     UserInputService.InputBegan:Connect(function(input, gameProcessed)
-        if isHiding and (input.KeyCode == Enum.KeyCode.E or input.KeyCode == Enum.KeyCode.X) then
-            Net.FireServer("ExitHiding")
-            return
-        end
         if gameProcessed then return end
-        if input.KeyCode == Enum.KeyCode.Space and isHiding then
+        if input.KeyCode == Enum.KeyCode.E and isHiding then
+            Net.FireServer("ExitHiding")
+        elseif input.KeyCode == Enum.KeyCode.Space and isHiding then
             -- Steady breath pulse input
             Net.FireServer("HidingHeartbeatInput")
         end

@@ -47,6 +47,11 @@ export type EventName =
     | "OpenPadlockUI"
     | "PadlockResult"
     | "ReturnToLobby"
+    | "CoopPing"
+    | "TriggerWorldAction"
+    | "PlaceChalkMark"
+    | "DeployKitchenTimer"
+    | "UseAdrenalineSyringe"
 
 export type FunctionName =
     | "GetSessionState"

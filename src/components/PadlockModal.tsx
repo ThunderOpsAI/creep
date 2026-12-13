@@ -5,14 +5,21 @@ interface PadlockModalProps {
   onUnlock: (code: string) => boolean;
   onClose: () => void;
   isPowerRestored: boolean;
+  onTumblerClick?: (jammed?: boolean) => void;
 }
 
-export const PadlockModal: React.FC<PadlockModalProps> = ({ onUnlock, onClose, isPowerRestored }) => {
+export const PadlockModal: React.FC<PadlockModalProps> = ({
+  onUnlock,
+  onClose,
+  isPowerRestored,
+  onTumblerClick,
+}) => {
   const [digits, setDigits] = useState<string[]>(['0', '0', '0', '0']);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const cycleDigit = (index: number, delta: number) => {
     setErrorMsg(null);
+    onTumblerClick?.(false);
     setDigits((prev) => {
       const next = [...prev];
       const cur = parseInt(next[index], 10);
@@ -24,6 +31,7 @@ export const PadlockModal: React.FC<PadlockModalProps> = ({ onUnlock, onClose, i
 
   const handleAttemptUnlock = () => {
     if (!isPowerRestored) {
+      onTumblerClick?.(true);
       setErrorMsg('Mechanism dead. Breaker power must be restored first at the Fusebox!');
       return;
     }
@@ -31,15 +39,17 @@ export const PadlockModal: React.FC<PadlockModalProps> = ({ onUnlock, onClose, i
     const code = digits.join('');
     const success = onUnlock(code);
     if (!success) {
+      onTumblerClick?.(true);
       setErrorMsg('Heavy tumblers jam! Invalid code rattle echoes down the hall...');
     } else {
+      onTumblerClick?.(false);
       onClose();
     }
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 backdrop-blur-sm p-4 animate-in fade-in duration-200">
-      <div className="relative max-w-md w-full bg-[#1e2024] border-2 border-[#524430] text-slate-100 rounded-lg p-6 shadow-2xl">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/68 p-4 animate-in fade-in duration-200">
+      <div className="relative max-w-md w-full bg-[#1e2024]/95 border-2 border-[#524430] text-slate-100 rounded-lg p-6 shadow-2xl">
         <button
           onClick={onClose}
           className="absolute top-4 right-4 text-slate-400 hover:text-white p-1 transition-colors"

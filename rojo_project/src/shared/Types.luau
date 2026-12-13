@@ -35,6 +35,13 @@ export type ItemType =
     | "Bandage"
     | "VHSTape"
     | "PlankBarricade"
+    | "EstateBlueprint"
+    | "Chalk"
+    | "KitchenTimer"
+    | "AdrenalineSyringe"
+    | "VinylRecord"
+
+export type CoopPingLabel = "Stalker Here" | "Fuse Found" | "Need Help" | "Regroup"
 
 export type SurvivalPerk =
     | "None"
@@ -42,12 +49,17 @@ export type SurvivalPerk =
     | "GreasedHinges"
     | "Eveready"
     | "IronNerves"
+    | "SilentSoles"
+    | "SteadyHands"
+    | "Hoarder"
+    | "Bloodhound"
 
 export type DirectorMutator =
     | "ZippoOnly"
     | "Monochrome1974"
     | "RelentlessStalker"
     | "FragileSanity"
+    | "DoppelgangerPhantom"
 
 export type InventoryItem = {
     Id: string,
@@ -208,6 +220,12 @@ export type InteractionType =
     | "HeavyGateLever"
     | "EscapeAltar"
     | "MineGenerator"
+    | "Gramophone"
+    | "BreakableWall"
+    | "GrandfatherClock"
+    | "SumpPump"
+    | "MineCoalCart"
+    | "LockedMedicineCabinet"
 
 export type InteractionPayload = {
     TargetInstance: Instance,

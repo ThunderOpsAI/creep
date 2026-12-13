@@ -19,11 +19,26 @@ local Types = require(script.Parent.Types)
 local GameConfig = {}
 
 -- General Engine Settings
-GameConfig.VERSION = "1.0.0"
+GameConfig.VERSION = "2.0.0"
 GameConfig.STUDIO_LOCAL_TEST_MODE = true -- Seamless in-server loading for Studio 1-place tests
+GameConfig.USE_TELEPORT_SERVICE_PRODUCTION = false -- Toggle true when publishing separate multi-place Roblox experiences (#119)
+GameConfig.PLACE_IDS = {
+    Lobby = 0,
+    Act1 = 0,
+    Act2 = 0,
+    Act3 = 0,
+}
 GameConfig.MAX_LOBBY_PLAYERS = 4
 GameConfig.COOP_POD_COUNTDOWN_SECONDS = 5
 GameConfig.SOLO_POD_COUNTDOWN_SECONDS = 3
+
+-- Custom Difficulty Sandbox Defaults (#112)
+GameConfig.SANDBOX_DEFAULTS = {
+    StalkerSpeedMult = 1.0,
+    StalkerHearingMult = 1.0,
+    BatteryDrainMult = 1.0,
+    SanityDrainMult = 1.0,
+}
 
 -- Base Player Biometrics & Movement
 GameConfig.PLAYER = {
@@ -242,6 +257,27 @@ end
 GameConfig.ACT2 = {
     FlareBaseStunDuration = 6.0,
     OccultWardSanityRadius = 15,
+    FloodedWalkwaySpeedMult = 0.72,
+}
+
+-- Act III Abyssal Coal Mines Tunables (Web Parity)
+GameConfig.ACT3 = {
+    RelaysRequired = 3,
+    ExtractionHoldoutSeconds = 30.0,
+    GasPocketOxygenDrainPerSec = 28.0,
+    GasPocketHealthDrainPerSec = 9.0,
+}
+
+-- 8 Survival Perks with Trade-Offs (Web Parity)
+GameConfig.PERK_TRADEOFFS = {
+    TunnelRat = { CrouchSpeedMult = 1.3, SprintSpeedMult = 0.9 },
+    GreasedHinges = { DoorNoiseMult = 0.5, FlashlightDrainMult = 1.15 },
+    Eveready = { MaxBattery = 140, DynamoCap = 30 },
+    IronNerves = { SanityDrainMult = 0.55, StaminaRecoveryMult = 0.85 },
+    SilentSoles = { WalkNoiseMult = 0.55, MaxStamina = 85 },
+    SteadyHands = { ValveSpeedMult = 1.5, WalkSpeedMult = 0.93 },
+    Hoarder = { StartingBottles = 2, StartingBandages = 2, WalkSpeedMult = 0.94 },
+    Bloodhound = { DetectionBuildMult = 1.2 },
 }
 
 -- Stock Audio Asset IDs (Tested Roblox stock horror/ambience assets with safe fallbacks)
@@ -366,6 +402,12 @@ GameConfig.TAGS = {
     MedicinePickup = "MedicinePickup",
     EscapeAltar = "EscapeAltar",
     MineGenerator = "MineGenerator",
+    Gramophone = "EstateGramophone",
+    BreakableWall = "BreakablePlankWall",
+    GrandfatherClock = "GrandfatherClock",
+    SumpPump = "BasementSumpPump",
+    MineCoalCart = "MineCoalCart",
+    LockedMedicineCabinet = "LockedMedicineCabinet",
 }
 
 return GameConfig

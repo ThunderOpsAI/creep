@@ -32,7 +32,15 @@ export type InteractiveType =
   | 'BoneChime'
   | 'PerkWorkbench'
   | 'VHSTapeDeck'
-  | 'HeavyGateLever';
+  | 'HeavyGateLever'
+  | 'Gramophone'
+  | 'BreakableWall'
+  | 'GrandfatherClock'
+  | 'CluePolaroid'
+  | 'SumpPump'
+  | 'EvidenceCorkboard'
+  | 'MineCoalCart'
+  | 'LockedMedicineCabinet';
 
 export interface InteractiveObject {
   id: string;
@@ -46,7 +54,7 @@ export interface InteractiveObject {
 
 export interface HazardZone {
   id: string;
-  type: 'glass' | 'chains' | 'water' | 'centipedes' | 'steam' | 'bonechime';
+  type: 'glass' | 'chains' | 'water' | 'centipedes' | 'steam' | 'bonechime' | 'gas';
   minX: number;
   maxX: number;
   minZ: number;
@@ -81,6 +89,9 @@ export interface LevelBuildResult {
   secretPassageGroup?: THREE.Group;
   dumbwaiterBox?: THREE.Group;
   stormShutters?: THREE.Mesh[];
+  floorGroups?: Map<string, THREE.Group>;
+  poweredSconces?: THREE.PointLight[];
+  sconceBulbs?: THREE.MeshStandardMaterial[];
 }
 
 export class LevelBuilder {
@@ -123,25 +134,42 @@ export class LevelBuilder {
     ]);
     scene.add(instancedBeams);
 
+    const woodPbr = ProceduralTextures.getWoodPBRMaps();
+    const stonePbr = ProceduralTextures.getStonePBRMaps(true);
+    const wallpaperNorm = ProceduralTextures.getWallpaperNormal();
+    woodPbr.normalMap.repeat.set(4, 4);
+    woodPbr.roughnessMap.repeat.set(4, 4);
+    stonePbr.normalMap.repeat.set(6, 6);
+    stonePbr.roughnessMap.repeat.set(6, 6);
+    wallpaperNorm.repeat.set(3, 2);
+
     const woodMat = new THREE.MeshStandardMaterial({
       map: woodPlankTex,
-      roughness: 0.8,
+      normalMap: woodPbr.normalMap,
+      normalScale: new THREE.Vector2(0.85, 0.85),
+      roughnessMap: woodPbr.roughnessMap,
+      roughness: 0.82,
       metalness: 0.05,
     });
     const wallpaperMat = new THREE.MeshStandardMaterial({
       map: wallpaperTex,
+      normalMap: wallpaperNorm,
+      normalScale: new THREE.Vector2(0.55, 0.55),
       roughness: 0.9,
       metalness: 0.02,
     });
     const stoneMat = new THREE.MeshStandardMaterial({
       map: stoneTex,
-      roughness: 0.85,
-      metalness: 0.1,
+      normalMap: stonePbr.normalMap,
+      normalScale: new THREE.Vector2(1.1, 1.1),
+      roughnessMap: stonePbr.roughnessMap,
+      roughness: 0.58,
+      metalness: 0.14,
     });
     const metalMat = new THREE.MeshStandardMaterial({
       map: metalTex,
-      roughness: 0.6,
-      metalness: 0.7,
+      roughness: 0.55,
+      metalness: 0.72,
     });
     const darkWoodMat = new THREE.MeshStandardMaterial({
       color: 0x1e140d,
@@ -207,6 +235,42 @@ export class LevelBuilder {
     );
     mapPaper.position.set(0, 2.6, 79.52);
     scene.add(mapPaper);
+
+    // Safe House CRT VHS Playback Desk & Trophy Shelf (#29, #40)
+    const vhsDesk = new THREE.Group();
+    const deskTop = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.9, 1.0), darkWoodMat);
+    deskTop.position.y = 0.45;
+    const crtBox = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.78, 0.75), metalMat);
+    crtBox.position.set(0, 1.29, 0);
+    const crtScreen = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.76, 0.56),
+      new THREE.MeshBasicMaterial({ map: crtTex })
+    );
+    crtScreen.position.set(0, 1.31, 0.39);
+    vhsDesk.add(deskTop, crtBox, crtScreen);
+    vhsDesk.position.set(-7.6, 0, 81.2);
+    vhsDesk.rotation.y = 0.4;
+    addStaticObstacle(vhsDesk);
+    interactives.push({
+      id: 'lobby_vhs_deck',
+      name: '1974 Evidence CRT & VHS Deck',
+      type: 'VHSTapeDeck',
+      position: vhsDesk.position.clone().add(new THREE.Vector3(0, 1.2, 0)),
+      mesh: crtBox,
+      promptText: '[E] Play Recovered 1974 VHS Tapes',
+    });
+
+    // Trophy Shelf displaying unlockable Consecrated Blue Lantern (#29)
+    const trophyShelf = new THREE.Group();
+    const shelfBoard = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.12, 0.55), darkWoodMat);
+    const trophyLantern = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.14, 0.16, 0.38, 10),
+      new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0c4a6e, roughness: 0.25, metalness: 0.6 })
+    );
+    trophyLantern.position.set(-0.5, 0.25, 0);
+    trophyShelf.add(shelfBoard, trophyLantern);
+    trophyShelf.position.set(7.2, 1.75, 79.6);
+    scene.add(trophyShelf);
 
     // Supply & Ammo Crates Stacked Along Walls
     const crateMat = new THREE.MeshStandardMaterial({ color: 0x3d2c1d, roughness: 0.85 });
@@ -591,6 +655,35 @@ export class LevelBuilder {
       true
     );
 
+    // Act II Ankle-Deep Flooded Crypt Walkway (#27) & Weeping Stone Ward (#8)
+    const cryptWater = new THREE.Mesh(
+      new THREE.PlaneGeometry(16, 26),
+      new THREE.MeshStandardMaterial({
+        color: 0x08161c,
+        roughness: 0.08,
+        metalness: 0.55,
+        transparent: true,
+        opacity: 0.72,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+      })
+    );
+    cryptWater.rotation.x = -Math.PI / 2;
+    cryptWater.position.set(0, -4.44, -56);
+    scene.add(cryptWater);
+    hazardZones.push({
+      id: 'hazard_crypt_flooded_walkway',
+      type: 'water',
+      minX: -8,
+      maxX: 8,
+      minZ: -69,
+      maxZ: -43,
+      minY: -5.5,
+      maxY: -1.5,
+      center: new THREE.Vector3(0, -4.4, -56),
+      extraData: { slowsMovement: true },
+    });
+
     // ==================== 6. ACT III: BLACKWOOD ABYSSAL COAL MINES ====================
     buildLevel3AbyssalMine(
       scene,
@@ -618,6 +711,9 @@ export class LevelBuilder {
       secretPassageGroup: expansion.secretPassageGroup,
       dumbwaiterBox: expansion.dumbwaiterBox,
       stormShutters: expansion.stormShutters,
+      floorGroups: estateOut.floorGroups,
+      poweredSconces: estateOut.poweredSconces,
+      sconceBulbs: estateOut.sconceBulbs,
     };
   }
 }

@@ -33,7 +33,8 @@ export class AtmosphereController {
     ambientLight: THREE.AmbientLight | null,
     flickerLights: THREE.PointLight[],
     zones: RoomAtmosphereZone[],
-    playerPos: THREE.Vector3
+    playerPos: THREE.Vector3,
+    darknessFogBoost: number = 0
   ): void {
     this.time += dt;
     const zone = this.findZone(zones, playerPos);
@@ -41,11 +42,14 @@ export class AtmosphereController {
 
     if (scene.fog instanceof THREE.FogExp2) {
       const targetColor = new THREE.Color(zone.fogColor);
-      scene.fog.color.lerp(targetColor, Math.min(1, dt * 2.0));
+      if (darknessFogBoost > 0.001) {
+        targetColor.lerp(new THREE.Color(0x020204), Math.min(0.88, darknessFogBoost * 10));
+      }
+      scene.fog.color.lerp(targetColor, Math.min(1, dt * 3.0));
       scene.fog.density = THREE.MathUtils.lerp(
         scene.fog.density,
-        zone.fogDensity,
-        Math.min(1, dt * 2.0)
+        zone.fogDensity + darknessFogBoost,
+        Math.min(1, dt * 3.0)
       );
     }
 

@@ -18,10 +18,15 @@ import {
   type EstateRoomDef,
 } from './EstateLayout';
 
+import { EstatePropsAndTrim } from './EstatePropsAndTrim';
+
 export interface EstateBuildOutput {
   floorSurfaces: THREE.Box3[];
   stairRamps: StairRamp[];
   porchLantern: THREE.PointLight;
+  floorGroups: Map<EstateFloorId, THREE.Group>;
+  poweredSconces: THREE.PointLight[];
+  sconceBulbs: THREE.MeshStandardMaterial[];
 }
 
 export class EstateBuilder {
@@ -73,7 +78,7 @@ export class EstateBuilder {
 
     // 1. Front Entrance Porch (Z: 12..18, X: -6..6, Y = 0)
     addFloorSlab(-6, 6, 12, 18, 0.0, materials.woodMat);
-    const porchLantern = new THREE.PointLight(0xffaa55, 2.2, 16);
+    const porchLantern = new THREE.PointLight(0xffaa55, 1.8, 12, 1.8);
     porchLantern.position.set(0, 3.2, 14.5);
     scene.add(porchLantern);
     lights.push(porchLantern);
@@ -108,14 +113,14 @@ export class EstateBuilder {
         scene.add(roof);
       }
 
-      // Subtle warm/cool ambient room point light on key landings
+      // Ultra-faint cold draft glint on major stair landings (real lighting requires Lantern or restored power)
       if (
         room.id.includes('foyer') ||
         room.id.includes('grand_hall') ||
         room.id.includes('landing') ||
         room.id.includes('boiler')
       ) {
-        const pt = new THREE.PointLight(room.ambientColor, 1.4, 18);
+        const pt = new THREE.PointLight(room.ambientColor, 0.14, 6.5, 2.0);
         pt.position.set((room.minX + room.maxX) / 2, y + 3.4, (room.minZ + room.maxZ) / 2);
         scene.add(pt);
         lights.push(pt);
@@ -289,7 +294,22 @@ export class EstateBuilder {
       center: new THREE.Vector3(15, b1Y, -24),
     });
 
-    return { floorSurfaces, stairRamps, porchLantern };
+    const enrichments = EstatePropsAndTrim.buildEnrichments(
+      scene,
+      interactives,
+      hazardZones,
+      lights,
+      materials
+    );
+
+    return {
+      floorSurfaces,
+      stairRamps,
+      porchLantern,
+      floorGroups: enrichments.floorGroups,
+      poweredSconces: enrichments.poweredSconces,
+      sconceBulbs: enrichments.sconceBulbs,
+    };
   }
 
   private static spawnItem(

@@ -306,6 +306,32 @@ const phaseReports = [
     ],
     testInstructions: 'Configure Director\'s Cut mutators (Zippo Only, Monochrome VHS, Relentless Stalker, Fragile Sanity) on Title Screen. Monitor 1970s analog VU decibel meter during stealth. Complete the game to view the 1974 Harlan County Gazette newspaper ending with S/A/B/C rank, unlock the Consecrated Blue Occult Lantern, and see the Act III "The Mines" teaser.',
   },
+  {
+    phase: 11,
+    title: 'PHASE 11: Comprehensive 60-Upgrade Master Overhaul (AI Director, 3D Viewmodel, Acoustics & Parity)',
+    status: 'COMPLETE',
+    summary: 'Delivered all 60 upgrades across AI (Dynamic Hunt Director, room/hiding heatmap, soft LOS detection, blood-trail decals, Crawlspace Rage ambush, door bracing), Visuals (volumetric flashlight beam + dust motes, radial cookie, 3D first-person held tools, paired PBR normal/roughness maps, powered sconces, cold breath, lightning silhouette), World (landmark props, instanced trim, drop-hatches, searchable drawers, flooded crypt, Act III extraction holdout, seeded padlock codes), Gameplay (Breaker voltage minigame, hold-to-turn valve, flashbulb counter-escape, 1-5 quick-wheel, corner leaning, 8 survival perks, playable VHS player), Acoustics (zone convolution reverb, floor occlusion, 3D HRTF, lub-dub heartbeat, 3-stem adaptive music, closed captions), and UX/Engineering (diegetic HUD, 5-floor blueprint map, Continue Run, remappable keybinds, touch look pad, DossierStore, modular controllers, dynamic floor culling, Vitest smoke suite, and Rojo parity check).',
+    files: [
+      'src/shared/Types.luau',
+      'src/shared/GameConfig.luau',
+      'src/server/PuzzleService.luau',
+      'src/server/GameManager.luau',
+    ],
+    testInstructions: 'Run node scripts/syncRojoSourceCode.cjs to verify automated Web-to-Rojo parity across all 8 survival perks and Acts I-III, and run npx vitest run to execute the full automated test suite.',
+  },
+  {
+    phase: 12,
+    title: 'PHASE 12: 60-Upgrade Master Expansion (#61–#120 — Doppelgänger, Shaders, Tactical Gear, Journal & Replay)',
+    status: 'COMPLETE',
+    summary: 'Delivered upgrades #61–#120 across AI (Light-Switch Sabotage, Acoustic Mimicry, Injured Stalker Limp, Vent Listening, Blind Crypt Crawler, Mine Holdout Flanking, Mannequin Micro-Poses, Door-Listening Pause, Doppelgänger Phantom, Adaptive Act Learning), Visuals (Planar Rain Streaks, Mold Grime, Candle Heat Shimmer, BPM/O2 Tunneling, Lens Glare, Mine Mist, Mud/Blood Vignettes, Animated Door Handles, Swinging Chains, 4 Super-8 Film Stocks), World (Gramophone & Vinyl, Breakable Plank Walls, Footstep-Masking Grandfather Clock, Polaroid Clues, Sump Pump Drain, Lobby Corkboard, Secret Attic Stash, Pushable Coal Carts, Tipping Clutter, 4-Stage Storm Escalation), Tactical Gear (Glowing Chalk Marks, Wind-Up Kitchen Timer, Adrenaline Syringe, Channeled Bandages, Flashlight Focus Ring, Lockpicking Cabinets, Inventory Weight dB, Quick-Peek Doors, Photo Evidence, Daily Seeded Challenge), Audio (Binaural Whispers, Material Door Audio, Window Rain Proximity, Delayed Thunder, Rotary Phone Callbacks, State Vocalizations, Mine Timber Groans, Hiding Muffle, Battery Whine, Night Mode + Spatial Calibration), and Meta/Engineering (Tabbed Evidence Journal, Custom Difficulty Sandbox, 5-Floor Run Replay Map, Photo Mode Free-Cam, Colorblind/High-Contrast Presets, Performance Overlay + Auto-DPR, WebGL Context Recovery, Co-op Ping Wheel, Production TeleportService Config, and Phase 12 Regression/Benchmark Suite).',
+    files: [
+      'src/shared/Types.luau',
+      'src/shared/GameConfig.luau',
+      'src/shared/Net.luau',
+      'src/server/PuzzleService.luau',
+    ],
+    testInstructions: 'Run node scripts/syncRojoSourceCode.cjs and npx vitest run to validate Phase 12 parity, subsystems, and frame-budget performance benchmarks.',
+  },
 ];
 
 const rojoFiles = fileConfigs.map((cfg) => {
@@ -365,4 +391,61 @@ for (const cfg of fileConfigs) {
 }
 
 fs.writeFileSync(path.join(rootDir, 'src/data/rojoSourceCode.ts'), tsContent, 'utf8');
-console.log('Successfully synced rojo_project/ and generated src/data/rojoSourceCode.ts with ' + rojoFiles.length + ' files and ' + phaseReports.length + ' phase reports.');
+
+// Automated Web-to-Rojo Parity Verification (#60)
+const luauTypes = fs.readFileSync(path.join(rootDir, 'src/shared/Types.luau'), 'utf8');
+const tsGameState = fs.readFileSync(path.join(rootDir, 'src/game/systems/GameState.ts'), 'utf8');
+const requiredPerks = [
+  'TunnelRat',
+  'GreasedHinges',
+  'Eveready',
+  'IronNerves',
+  'SilentSoles',
+  'SteadyHands',
+  'Hoarder',
+  'Bloodhound',
+];
+const requiredActs = ['Act1_Appalachian', 'Act2_Gothic', 'Act3_AbyssalMine'];
+const parityErrors = [];
+for (const perk of requiredPerks) {
+  if (!luauTypes.includes(`"${perk}"`) || !tsGameState.includes(`'${perk}'`)) {
+    parityErrors.push(`Perk parity mismatch: ${perk}`);
+  }
+}
+for (const act of requiredActs) {
+  if (!luauTypes.includes(`"${act}"`) || !tsGameState.includes(`'${act}'`)) {
+    parityErrors.push(`Act parity mismatch: ${act}`);
+  }
+}
+const luauNet = fs.readFileSync(path.join(rootDir, 'src/shared/Net.luau'), 'utf8');
+const luauConfig = fs.readFileSync(path.join(rootDir, 'src/shared/GameConfig.luau'), 'utf8');
+const requiredPhase12Items = ['Chalk', 'KitchenTimer', 'AdrenalineSyringe', 'VinylRecord'];
+for (const item of requiredPhase12Items) {
+  if (!luauTypes.includes(`"${item}"`)) {
+    parityErrors.push(`Phase 12 ItemType parity missing in Types.luau: ${item}`);
+  }
+}
+if (!luauNet.includes('"CoopPing"')) {
+  parityErrors.push('Phase 12 CoopPing RemoteEvent missing in Net.luau');
+}
+if (!luauConfig.includes('USE_TELEPORT_SERVICE_PRODUCTION') || !luauConfig.includes('PLACE_IDS')) {
+  parityErrors.push('Phase 12 TeleportService production config missing in GameConfig.luau');
+}
+if (parityErrors.length > 0) {
+  console.error('Rojo Parity Check FAILED:\n' + parityErrors.join('\n'));
+  process.exit(1);
+}
+
+console.log(
+  'Successfully synced rojo_project/, passed Web-to-Rojo parity check (' +
+    requiredPerks.length +
+    ' perks, ' +
+    requiredActs.length +
+    ' acts, ' +
+    requiredPhase12Items.length +
+    ' Phase 12 tools + CoopPing + TeleportConfig), and generated src/data/rojoSourceCode.ts with ' +
+    rojoFiles.length +
+    ' files and ' +
+    phaseReports.length +
+    ' phase reports.'
+);

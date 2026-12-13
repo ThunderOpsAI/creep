@@ -71,6 +71,29 @@ export class StalkerEntity {
   private activePath: THREE.Vector3[] = [];
   private pathRefreshTimer: number = 0;
   private patrolTarget: THREE.Vector3 | null = null;
+  private directorSpeedScale: number = 1.0;
+  private directorAggroScale: number = 1.0;
+  private noiseLookTarget: THREE.Vector3 | null = null;
+  private doorBraceHoldTimer: number = 0;
+  private prevStalkerY: number = 0;
+
+  // Phase 12 AI Evolution (#63-#68, #106, #112)
+  private stunCount: number = 0;
+  public injuredLimpTimer: number = 0;
+  public isDoorListening: boolean = false;
+  private doorListeningTimer: number = 0;
+  private listeningDoorObj: InteractiveObject | null = null;
+  private sandboxSpeedMult: number = 1.0;
+  private sandboxHearingMult: number = 1.0;
+  private habitHidingBoost: number = 1.0;
+  private habitCrawlBoost: number = 1.0;
+  private beamFocusBlindMult: number = 1.0;
+  private beamBlindCooldown: number = 0;
+  private mineHoldoutFlankMode: boolean = false;
+  private prevVocalState: StalkerState = 'Patrol';
+  private vocalCooldown: number = 0;
+  public onStateVocalization?: (state: StalkerState, pos: THREE.Vector3) => void;
+  public onDoorListeningCue?: (pos: THREE.Vector3) => void;
 
   public evaluateBehavior(input: StalkerSensoryInput): StalkerTickResult {
     return this.stateMachine.tick(input);
@@ -286,11 +309,18 @@ export class StalkerEntity {
     this.stunTimer = durationSeconds;
     this.state = 'Stunned';
     this.wasBeingHunted = false;
+    this.stunCount += 1;
+    // #63 After 2 stuns, trigger 25-second injured limp state
+    if (this.stunCount >= 2) {
+      this.stunCount = 0;
+      this.injuredLimpTimer = 25.0;
+    }
     this.soundSynth.updateHuntRadioBed(false, 0, 0);
     this.soundSynth.updateWhisperProximity(false, this.group.position.x, this.group.position.y, this.group.position.z, 0);
 
     // Stun recoil shriek audio
     this.soundSynth.playStalkerStunRecoil();
+    this.onStateVocalization?.('Stunned', this.group.position.clone());
 
     // Shield eyes / face recoil posture
     this.leftArm.rotation.x = -1.7;
@@ -304,18 +334,125 @@ export class StalkerEntity {
     return Math.round(y / 4.5);
   }
 
-  public notifyNoise(noisePos: THREE.Vector3, radius: number, _playerPos: THREE.Vector3) {
+  public setSandboxMultipliers(speedMult: number, hearingMult: number) {
+    this.sandboxSpeedMult = THREE.MathUtils.clamp(speedMult, 0.5, 1.8);
+    this.sandboxHearingMult = THREE.MathUtils.clamp(hearingMult, 0.5, 2.0);
+  }
+
+  public setAdaptiveHabitCounters(hidingBoost: number, crawlBoost: number) {
+    this.habitHidingBoost = hidingBoost;
+    this.habitCrawlBoost = crawlBoost;
+  }
+
+  public setBeamFocusBlindMultiplier(mult: number) {
+    this.beamFocusBlindMult = mult;
+  }
+
+  public setMineHoldoutFlanking(active: boolean) {
+    this.mineHoldoutFlankMode = active;
+    if (active) {
+      // #66 Side ventilation drift flanking waypoints in Act III Coal Mine
+      this.waypoints = [
+        new THREE.Vector3(-12, 0, -28),
+        new THREE.Vector3(-14, 0, -14),
+        new THREE.Vector3(-8, 0, -4),
+        new THREE.Vector3(10, 0, -6),
+        new THREE.Vector3(14, 0, -20),
+        new THREE.Vector3(6, 0, -30),
+      ];
+      this.currentWaypointIndex = 0;
+      this.stage = 2;
+    }
+  }
+
+  public notifyNoise(noisePos: THREE.Vector3, radius: number, _playerPos: THREE.Vector3, chapter: 1 | 2 | 3 = 1) {
     if (this.state === 'Chase' || this.isStunned) return;
 
     const floorDiff = Math.abs(
       StalkerEntity.getFloorIndex(this.group.position.y) - StalkerEntity.getFloorIndex(noisePos.y)
     );
-    const effectiveRadius = radius * Math.pow(0.45, floorDiff);
+    // #65 Act II Blind Crypt Crawler has amplified acoustic sensitivity (+35%)
+    const blindBonus = chapter === 2 ? 1.35 : 1.0;
+    const effectiveRadius = radius * Math.pow(0.45, floorDiff) * this.sandboxHearingMult * blindBonus;
     const dist = this.group.position.distanceTo(noisePos);
     if (dist <= effectiveRadius) {
       this.lastKnownPosition = noisePos.clone();
+      this.noiseLookTarget = noisePos.clone();
       this.state = 'InvestigateNoise';
     }
+  }
+
+  public setDirectorMultipliers(speedScale: number, aggroScale: number) {
+    this.directorSpeedScale = speedScale;
+    this.directorAggroScale = aggroScale;
+  }
+
+  public investigateBloodTrail(bloodPos: THREE.Vector3) {
+    if (this.isStunned || this.state === 'Chase') return;
+    if (this.group.position.distanceTo(bloodPos) <= 18) {
+      this.lastKnownPosition = bloodPos.clone();
+      this.noiseLookTarget = bloodPos.clone();
+      this.state = 'InvestigateNoise';
+    }
+  }
+
+  public biasPatrolToPoint(point: THREE.Vector3) {
+    if (this.state === 'Patrol') {
+      this.patrolTarget = point.clone();
+      this.activePath = [];
+    }
+  }
+
+  public setInitialPatrolTarget(point: THREE.Vector3) {
+    this.patrolTarget = point.clone();
+    this.activePath = [];
+    this.pathRefreshTimer = 0;
+    this.flashlightFocusTimer = 0;
+    this.beamBlindCooldown = 0;
+  }
+
+  private hasClearLineOfSight(from: THREE.Vector3, to: THREE.Vector3): boolean {
+    if (this.wallColliders.length === 0) return true;
+    const dx = to.x - from.x;
+    const dz = to.z - from.z;
+    const dist = Math.hypot(dx, dz);
+    if (dist < 0.8) return true;
+    const steps = Math.max(2, Math.ceil(dist / 0.8));
+    const checkY = from.y + 1.5;
+    for (let i = 1; i < steps; i++) {
+      const t = i / steps;
+      const sx = from.x + dx * t;
+      const sz = from.z + dz * t;
+      for (const box of this.wallColliders) {
+        if (
+          checkY >= box.min.y &&
+          checkY <= box.max.y &&
+          sx >= box.min.x - 0.25 &&
+          sx <= box.max.x + 0.25 &&
+          sz >= box.min.z - 0.25 &&
+          sz <= box.max.z + 0.25
+        ) {
+          return false;
+        }
+      }
+    }
+    return true;
+  }
+
+  public applyDoorBraceDelay(dt: number) {
+    this.doorBraceHoldTimer = Math.min(2.8, this.doorBraceHoldTimer + dt * 1.4);
+  }
+
+  public triggerCrawlspaceAmbush(playerPos: THREE.Vector3): boolean {
+    if (this.isStunned || this.rageTier < 2) return false;
+    if (this.group.position.distanceTo(playerPos) < 4.2) {
+      this.isReachInGrabbing = true;
+      this.reachInTimer = 2.4;
+      this.state = 'Chase';
+      this.lastKnownPosition = playerPos.clone();
+      return true;
+    }
+    return false;
   }
 
   public advanceToStage2() {
@@ -330,10 +467,21 @@ export class StalkerEntity {
     cameraDir: THREE.Vector3,
     onPlayerCaught: () => void,
     chapter: 1 | 2 | 3 = 1,
-    isPlayerHoldingBreath: boolean = false
+    isPlayerHoldingBreath: boolean = false,
+    isPlayerPeeking: boolean = false
   ) {
     this.screechCooldown = Math.max(0, this.screechCooldown - dt);
+    this.vocalCooldown = Math.max(0, this.vocalCooldown - dt);
+    this.beamBlindCooldown = Math.max(0, this.beamBlindCooldown - dt);
+    this.injuredLimpTimer = Math.max(0, this.injuredLimpTimer - dt);
     this.stageTimer += dt;
+
+    // #106 Distinct state vocalization vocabulary
+    if (this.state !== this.prevVocalState && this.vocalCooldown <= 0) {
+      this.prevVocalState = this.state;
+      this.vocalCooldown = 3.2;
+      this.onStateVocalization?.(this.state, this.group.position.clone());
+    }
 
     // Transition from Stage 1 (Haunting) to Stage 2 (Active Hunt) after 45s
     if (this.stage === 1 && this.stageTimer > 45.0) {
@@ -347,9 +495,14 @@ export class StalkerEntity {
       this.wasBeingHunted = false;
       this.stunTimer -= dt;
 
-      // Tremor spasm & backward stagger
-      this.head.rotation.z = (Math.random() - 0.5) * 0.4;
-      this.head.rotation.y = (Math.random() - 0.5) * 0.3;
+      // Eye-cover recoil stagger pose & head tremor (#5)
+      this.leftArm.rotation.x = -2.05 + Math.sin(this.stunTimer * 16) * 0.14;
+      this.rightArm.rotation.x = -1.95 - Math.sin(this.stunTimer * 16) * 0.14;
+      this.leftArm.rotation.z = -0.35;
+      this.rightArm.rotation.z = 0.35;
+      this.head.rotation.x = -0.38;
+      this.head.rotation.z = (Math.random() - 0.5) * 0.42;
+      this.head.rotation.y = (Math.random() - 0.5) * 0.32;
 
       // Stagger backward slightly
       const backDir = new THREE.Vector3(0, 0, -1).applyQuaternion(this.group.quaternion);
@@ -368,19 +521,36 @@ export class StalkerEntity {
       return;
     }
 
+    // Pause briefly if player is actively bracing a door shut (#10)
+    if (this.doorBraceHoldTimer > 0) {
+      this.doorBraceHoldTimer = Math.max(0, this.doorBraceHoldTimer - dt);
+      this.torso.rotation.x = Math.sin(this.doorBraceHoldTimer * 14) * 0.14;
+      return;
+    }
+    this.torso.rotation.x = 0;
+
     const distToPlayer = this.group.position.distanceTo(playerPos);
+
+    // #64 Ceiling Vent & Crawlspace Listening: if player is crouched low near Stalker without holding breath
+    if (playerPos.y < this.group.position.y + 1.0 && distToPlayer < 4.5 * this.habitCrawlBoost && !isPlayerHoldingBreath && !isPlayerHiding) {
+      this.torso.rotation.x = 0.32; // crouches low to listen at vent
+      if (this.state === 'Patrol') {
+        this.state = 'InvestigateNoise';
+        this.lastKnownPosition = playerPos.clone();
+      }
+    }
 
     // Evaluate deterministic state machine for chapter scaling & hiding-spot breath check
     const smResult = this.evaluateBehavior({
       dt,
       chapter,
       seesPlayer: this.state === 'Chase' || this.state === 'Stalk',
-      playerFlashlightOn: isFlashlightOn,
+      playerFlashlightOn: chapter === 2 ? false : isFlashlightOn, // #65 Act II blind Crypt Crawler ignores flashlight beam
       hearsNoise: this.state === 'InvestigateNoise',
-      noiseIntensity: this.state === 'InvestigateNoise' ? 0.8 : 0,
+      noiseIntensity: this.state === 'InvestigateNoise' ? 0.85 : 0,
       playerIsHiding: isPlayerHiding,
       playerHoldingBreath: isPlayerHoldingBreath,
-      distanceToHidingSpot: distToPlayer,
+      distanceToHidingSpot: distToPlayer / this.habitHidingBoost,
     });
     if (smResult.detectedInHiding) {
       this.state = 'Chase';
@@ -391,53 +561,74 @@ export class StalkerEntity {
       }
     }
 
-    // 2. Direct Flashlight Blinding Detection
-    // If player is looking directly at Stalker's eyes with flashlight on within 12 meters
-    if (isFlashlightOn && !isPlayerHiding && distToPlayer < 12.0) {
+    // 2. Focused Tight-Spotlight Blinding Only (requires tight beam mode at mid-range + 15s cooldown so default lantern never passively auto-stuns a charging Stalker!)
+    if (
+      chapter !== 2 &&
+      isFlashlightOn &&
+      !isPlayerHiding &&
+      this.beamFocusBlindMult > 1.0 &&
+      this.beamBlindCooldown <= 0 &&
+      distToPlayer > 4.2 &&
+      distToPlayer < 11.0
+    ) {
       const toStalker = new THREE.Vector3().subVectors(this.group.position, playerPos).normalize();
       const dot = cameraDir.dot(toStalker);
 
-      if (dot > 0.94) {
-        this.flashlightFocusTimer += dt;
-        if (this.flashlightFocusTimer > 1.2) {
+      if (dot > 0.95) {
+        this.flashlightFocusTimer += dt * this.beamFocusBlindMult;
+        if (this.flashlightFocusTimer > 2.2) {
           this.flashlightFocusTimer = 0;
-          this.stun(4.5); // Blinded by flashlight beam!
+          this.beamBlindCooldown = 15.0;
+          this.stun(4.0); // Blinded by focused spotlight beam!
           return;
         }
       } else {
-        this.flashlightFocusTimer = Math.max(0, this.flashlightFocusTimer - dt * 2);
+        this.flashlightFocusTimer = Math.max(0, this.flashlightFocusTimer - dt * 2.5);
       }
     } else {
-      this.flashlightFocusTimer = Math.max(0, this.flashlightFocusTimer - dt * 2);
+      this.flashlightFocusTimer = Math.max(0, this.flashlightFocusTimer - dt * 2.5);
     }
 
-    // 3. Sight & Sensory Detection (Stage + Chapter dependent via StalkerStateMachine)
-    if (!isPlayerHiding) {
-      const stageRatio = this.stage === 1 ? 0.55 : 1.0;
-      const maxDetectRange = smResult.sightRange * stageRatio;
+    const horizDistToPlayer = Math.hypot(
+      playerPos.x - this.group.position.x,
+      playerPos.z - this.group.position.z
+    );
+    const sameFloor = Math.abs((playerPos.y - 1.7) - this.group.position.y) < 2.6;
 
-      if (distToPlayer <= maxDetectRange) {
-        const toPlayer = new THREE.Vector3().subVectors(playerPos, this.group.position).normalize();
-        const forward = new THREE.Vector3(0, 0, 1).applyQuaternion(this.group.quaternion);
-        const dot = forward.dot(toPlayer);
+    // 3. Sight & Sensory Detection (Immediate lethal Chase when spotted on the same floor!)
+    // #65 Act II Blind Crypt Crawler only detects at close touch (< 4.2m) without sound
+    if (sameFloor) {
+      const maxDetectRange = chapter === 2 ? 4.2 : smResult.sightRange;
+      const toPlayer = new THREE.Vector3().subVectors(playerPos, this.group.position);
+      toPlayer.y = 0;
+      if (toPlayer.lengthSq() > 0.0001) toPlayer.normalize();
+      const forward = new THREE.Vector3(0, 0, 1).applyQuaternion(this.group.quaternion);
+      forward.y = 0;
+      if (forward.lengthSq() > 0.0001) forward.normalize();
+      const dot = forward.dot(toPlayer);
 
-        if (dot > 0.2 || distToPlayer < 6.0) {
-          if (this.stage === 1) {
-            // In Stage 1, stalker stalks and stays visible in shadows
-            this.state = 'Stalk';
-            this.lastKnownPosition = playerPos.clone();
-          } else {
-            // In Stage 2, full aggressive chase
-            if (this.state !== 'Chase') {
-              this.state = 'Chase';
-              if (this.screechCooldown <= 0) {
-                this.soundSynth.playStalkerScreech();
-                this.screechCooldown = 7.0;
-              }
-            }
-            this.lastKnownPosition = playerPos.clone();
+      const caughtPeeking =
+        isPlayerHiding &&
+        isPlayerPeeking &&
+        !isPlayerHoldingBreath &&
+        horizDistToPlayer <= 8.5 &&
+        dot > 0.35;
+
+      const spottedInOpen =
+        !isPlayerHiding &&
+        horizDistToPlayer <= maxDetectRange &&
+        (dot > 0.1 || horizDistToPlayer < (chapter === 2 ? 4.2 : 7.5));
+
+      if (spottedInOpen || caughtPeeking) {
+        this.stage = 2;
+        if (this.state !== 'Chase') {
+          this.state = 'Chase';
+          if (this.screechCooldown <= 0) {
+            this.soundSynth.playStalkerScreech();
+            this.screechCooldown = 5.5;
           }
         }
+        this.lastKnownPosition = playerPos.clone();
       }
     }
 
@@ -556,6 +747,28 @@ export class StalkerEntity {
       return;
     }
 
+    // #68 Handle 1.5s Door-Listening Pause outside closed doors before cracking/bursting open
+    if (this.isDoorListening && this.listeningDoorObj) {
+      this.doorListeningTimer -= dt;
+      this.head.rotation.z = 0.24; // leans ear against door panel
+      if (this.doorListeningTimer <= 0) {
+        this.isDoorListening = false;
+        this.head.rotation.z = 0;
+        const door = this.listeningDoorObj;
+        this.listeningDoorObj = null;
+        this.isPeekingDoor = true;
+        this.doorPeekingTimer = 1.4;
+        this.peekingDoorObj = door;
+        const hinge = door.extraData?.hingeGroup as THREE.Group;
+        if (hinge) {
+          hinge.rotation.y = -0.25;
+          hinge.updateMatrixWorld(true);
+        }
+        this.soundSynth.playDoorCreak();
+      }
+      return;
+    }
+
     // Handle Door Peeking (#21)
     if (this.isPeekingDoor && this.peekingDoorObj) {
       this.doorPeekingTimer -= dt;
@@ -589,36 +802,58 @@ export class StalkerEntity {
 
     // 4. State Machine Navigation
     let targetPos = new THREE.Vector3();
-    let moveSpeed = this.getBasePatrolSpeed(chapter) * (1.0 + this.rageTier * 0.08);
+    const injuredScale = this.injuredLimpTimer > 0 ? 0.72 : 1.0; // #63 Limp drag speed penalty
+    let moveSpeed =
+      this.getBasePatrolSpeed(chapter) *
+      (1.0 + this.rageTier * 0.08) *
+      this.sandboxSpeedMult *
+      injuredScale;
+
+    if (this.state === 'Attack') {
+      // Recover cleanly after an attack/grab resolves
+      this.state = 'Chase';
+    }
+
+    // Immediate Grab Struggle check whenever player stands right next to the Stalker and doesn't run away
+    const canGrabPlayer =
+      sameFloor && (!isPlayerHiding || isPlayerPeeking || smResult.detectedInHiding);
+    if (
+      canGrabPlayer &&
+      ((this.state === 'Chase' && horizDistToPlayer < 2.35) ||
+        (this.state !== 'Chase' && horizDistToPlayer < 1.95))
+    ) {
+      this.state = 'Attack';
+      onPlayerCaught();
+      return;
+    }
 
     if (this.state === 'Chase') {
-      if (isPlayerHiding && !smResult.detectedInHiding) {
+      if (isPlayerHiding && !smResult.detectedInHiding && !isPlayerPeeking) {
         this.state = 'SearchLastKnown';
-        this.searchTimer = 6.0;
-        this.isFakingOut = Math.random() > 0.45;
-        this.fakeOutTimer = this.isFakingOut ? 4.0 : 0;
+        this.searchTimer = 5.5;
+        this.isFakingOut = Math.random() > 0.5;
+        this.fakeOutTimer = this.isFakingOut ? 3.0 : 0;
         targetPos = this.lastKnownPosition || this.group.position;
       } else {
         targetPos = playerPos;
-        moveSpeed = smResult.moveSpeed * 0.72 * (1.0 + this.rageTier * 0.08);
-
-        if (distToPlayer < 2.2) {
-          this.state = 'Attack';
-          onPlayerCaught();
-          return;
-        }
+        moveSpeed =
+          Math.max(4.75, smResult.moveSpeed * 0.94) *
+          (1.0 + this.rageTier * 0.08) *
+          this.sandboxSpeedMult *
+          injuredScale;
       }
     } else if (this.state === 'Stalk') {
-      // In Stage 1 Stalk mode, approach slowly to creepy proximity
+      // Escalate from Stalk straight into Chase if close
       targetPos = playerPos;
-      moveSpeed = 1.6;
-      if (distToPlayer < 7.0) {
-        this.state = 'Patrol';
+      moveSpeed = 3.2 * this.sandboxSpeedMult * injuredScale;
+      if (sameFloor && horizDistToPlayer < 11.0 && !isPlayerHiding) {
+        this.state = 'Chase';
+        this.stage = 2;
       }
     } else if (this.state === 'InvestigateNoise') {
       if (this.lastKnownPosition) {
         targetPos = this.lastKnownPosition;
-        moveSpeed = 3.2 * (1.0 + this.rageTier * 0.08);
+        moveSpeed = 3.2 * (1.0 + this.rageTier * 0.08) * this.sandboxSpeedMult * injuredScale;
         if (this.group.position.distanceTo(targetPos) < 1.8) {
           this.state = 'SearchLastKnown';
           this.searchTimer = 5.0;
@@ -629,10 +864,8 @@ export class StalkerEntity {
         this.state = 'Patrol';
       }
     } else if (this.state === 'SearchLastKnown') {
-      // Fake-Out Departures (#22)
       if (this.isFakingOut) {
         this.fakeOutTimer -= dt;
-        // Pause dead silent
         if (this.fakeOutTimer <= 0) {
           this.isFakingOut = false;
         }
@@ -640,15 +873,19 @@ export class StalkerEntity {
       }
 
       this.searchTimer -= dt;
-      // Head scan
       this.head.rotation.y = Math.sin(this.walkCycleTimer * 2.5) * 0.9;
       if (this.searchTimer <= 0) {
         this.state = 'Patrol';
       }
       return;
     } else { // Patrol
-      moveSpeed = this.getBasePatrolSpeed(chapter) * (this.stage === 1 ? 0.52 : 0.68) * (1.0 + this.rageTier * 0.08);
-      if (chapter === 1) {
+      moveSpeed =
+        this.getBasePatrolSpeed(chapter) *
+        (this.stage === 1 ? 0.52 : 0.68) *
+        (1.0 + this.rageTier * 0.08) *
+        this.sandboxSpeedMult *
+        injuredScale;
+      if (chapter === 1 && !this.mineHoldoutFlankMode) {
         if (!this.patrolTarget || this.group.position.distanceTo(this.patrolTarget) < 2.2) {
           this.patrolTarget = this.navGraph.getFloorBiasedPatrolTarget(playerPos.y);
           this.activePath = [];
@@ -668,48 +905,67 @@ export class StalkerEntity {
         const distDoor = this.group.position.distanceTo(door.position);
         if (distDoor < 2.4) {
           if (door.extraData?.isBarricaded) {
-            // Stalker starts violently bashing barricaded door (#14)
             this.bashingDoorObj = door;
             this.bashingBarricadeTimer = 6.0;
             return;
           } else if (!door.extraData?.isLocked) {
-            // Crack door and peek glowing eyes through (#21)
-            this.isPeekingDoor = true;
-            this.doorPeekingTimer = 1.8;
-            this.peekingDoorObj = door;
-            const hinge = door.extraData?.hingeGroup as THREE.Group;
-            if (hinge) {
-              hinge.rotation.y = -0.25; // cracked open 15 degrees
-              hinge.updateMatrixWorld(true);
+            if (this.state === 'Chase') {
+              // Burst unlocked doors open immediately during an active Chase
+              if (door.extraData) {
+                door.extraData.isOpen = true;
+                const hinge = door.extraData.hingeGroup as THREE.Group;
+                if (hinge) {
+                  hinge.rotation.y = -Math.PI / 2;
+                  hinge.updateMatrixWorld(true);
+                }
+              }
+              this.doorColliders.delete(door.id);
+              this.soundSynth.playBarricadeThud();
+              if (this.onDoorForcedOpen) this.onDoorForcedOpen(door.id);
+            } else {
+              // #68 1.5-second audible door-listening pause before bursting in while stalking/patrolling
+              this.isDoorListening = true;
+              this.doorListeningTimer = 1.5;
+              this.listeningDoorObj = door;
+              this.onDoorListeningCue?.(door.position.clone());
+              return;
             }
-            this.soundSynth.playDoorCreak();
-            return;
           }
         }
       }
     }
 
-    // Cross-floor A* steering for 5-floor Act 1 estate
+    // Cross-floor A* steering for 5-floor Act 1 estate (wall-aware direct pursuit when unobstructed!)
     let steerTarget = targetPos;
     if (chapter === 1) {
-      this.pathRefreshTimer -= dt;
-      if (this.pathRefreshTimer <= 0 || this.activePath.length === 0) {
-        this.activePath = this.navGraph.findPath(this.group.position, targetPos);
-        this.pathRefreshTimer = 0.45;
+      const directChase =
+        this.state === 'Chase' &&
+        sameFloor &&
+        (horizDistToPlayer < 3.2 ||
+          (horizDistToPlayer < 14.0 && this.hasClearLineOfSight(this.group.position, targetPos)));
+      if (directChase) {
+        steerTarget = targetPos;
+      } else {
+        this.pathRefreshTimer -= dt;
+        if (this.pathRefreshTimer <= 0 || this.activePath.length === 0) {
+          this.activePath = this.navGraph.findPath(this.group.position, targetPos);
+          this.pathRefreshTimer = 0.45;
+        }
+        while (
+          this.activePath.length > 1 &&
+          Math.hypot(
+            this.activePath[0].x - this.group.position.x,
+            this.activePath[0].z - this.group.position.z
+          ) < 1.2
+        ) {
+          this.activePath.shift();
+        }
+        if (this.activePath.length > 0) {
+          steerTarget = this.activePath[0];
+        }
       }
-      while (
-        this.activePath.length > 1 &&
-        Math.hypot(
-          this.activePath[0].x - this.group.position.x,
-          this.activePath[0].z - this.group.position.z
-        ) < 1.2
-      ) {
-        this.activePath.shift();
-      }
-      if (this.activePath.length > 0) {
-        steerTarget = this.activePath[0];
-      }
-      this.group.position.y = THREE.MathUtils.damp(this.group.position.y, steerTarget.y, 10, dt);
+      const targetFloorY = directChase ? this.group.position.y : steerTarget.y;
+      this.group.position.y = THREE.MathUtils.damp(this.group.position.y, targetFloorY, 10, dt);
     }
 
     // Move toward target
@@ -767,16 +1023,33 @@ export class StalkerEntity {
       const targetAngle = Math.atan2(dir.x, dir.z);
       this.group.rotation.y = THREE.MathUtils.damp(this.group.rotation.y, targetAngle, 8.0, dt);
 
-      // Procedural walking animation
-      this.walkCycleTimer += dt * (moveSpeed * 2.4);
-      this.leftLeg.rotation.x = Math.sin(this.walkCycleTimer) * 0.45;
-      this.rightLeg.rotation.x = -Math.sin(this.walkCycleTimer) * 0.45;
+      // Articulated stair-aware stride & neck-twitch head tracking toward noise (#4)
+      const verticalDelta = Math.abs(this.group.position.y - this.prevStalkerY);
+      this.prevStalkerY = this.group.position.y;
+      const stairLift = verticalDelta > 0.005 ? 0.28 : 0;
+
+      this.walkCycleTimer += dt * (moveSpeed * this.directorSpeedScale * 2.4);
+      const limpAsym = this.injuredLimpTimer > 0 ? 0.35 : 0; // #63 Dragging leg asymmetry
+      this.leftLeg.rotation.x = Math.sin(this.walkCycleTimer) * (0.45 + stairLift);
+      this.rightLeg.rotation.x = -Math.sin(this.walkCycleTimer) * Math.max(0.12, 0.45 + stairLift - limpAsym);
+      this.leftLeg.position.y = 0.9 + Math.max(0, Math.sin(this.walkCycleTimer)) * stairLift * 0.8;
+      this.rightLeg.position.y = 0.9 + Math.max(0, -Math.sin(this.walkCycleTimer)) * stairLift * 0.8;
+
       this.leftArm.rotation.x = -Math.sin(this.walkCycleTimer) * 0.35;
       this.rightArm.rotation.x = Math.sin(this.walkCycleTimer) * 0.35;
-      this.weapon.rotation.z = Math.sin(this.walkCycleTimer) * 0.2;
+      this.weapon.rotation.z = Math.sin(this.walkCycleTimer) * (0.2 + limpAsym * 0.5);
+      this.torso.rotation.z = limpAsym > 0 ? Math.sin(this.walkCycleTimer) * 0.16 : 0;
 
-      // Eerie head twitch
-      this.head.rotation.z = Math.sin(this.walkCycleTimer * 3.5) * 0.15;
+      // Neck tracking toward latest noise or player + eerie twitch
+      if (this.noiseLookTarget) {
+        const toNoiseAngle = Math.atan2(
+          this.noiseLookTarget.x - this.group.position.x,
+          this.noiseLookTarget.z - this.group.position.z
+        );
+        const relYaw = THREE.MathUtils.clamp(toNoiseAngle - this.group.rotation.y, -0.75, 0.75);
+        this.head.rotation.y = THREE.MathUtils.damp(this.head.rotation.y, relYaw, 6, dt);
+      }
+      this.head.rotation.z = Math.sin(this.walkCycleTimer * 3.5) * (0.15 * this.directorAggroScale);
       this.torso.position.y = 2.4 + Math.abs(Math.sin(this.walkCycleTimer)) * 0.12;
     }
   }

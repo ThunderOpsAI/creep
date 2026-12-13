@@ -11,6 +11,20 @@ export class RenderSystem {
   public readonly camera: THREE.PerspectiveCamera;
   private quality: QualityPreset = 'high';
   private ownsCanvas: boolean;
+  public isContextLost: boolean = false;
+  public onContextLostChange?: (lost: boolean) => void;
+
+  private handleContextLost = (event: Event) => {
+    event.preventDefault();
+    this.isContextLost = true;
+    this.onContextLostChange?.(true);
+  };
+
+  private handleContextRestored = () => {
+    this.isContextLost = false;
+    this.setQuality(this.quality);
+    this.onContextLostChange?.(false);
+  };
 
   constructor(container: HTMLElement, fov = 75, existingCanvas?: HTMLCanvasElement) {
     this.ownsCanvas = !existingCanvas;
@@ -30,6 +44,9 @@ export class RenderSystem {
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.1;
+
+    this.renderer.domElement.addEventListener('webglcontextlost', this.handleContextLost, false);
+    this.renderer.domElement.addEventListener('webglcontextrestored', this.handleContextRestored, false);
 
     if (!existingCanvas) {
       container.appendChild(this.renderer.domElement);
@@ -67,10 +84,34 @@ export class RenderSystem {
   }
 
   public render(scene: THREE.Scene): void {
+    if (this.isContextLost) return;
     this.renderer.render(scene, this.camera);
   }
 
+  public static disposeObjectTree(root: THREE.Object3D): number {
+    let disposedCount = 0;
+    root.traverse((obj) => {
+      if ((obj as THREE.Mesh).isMesh) {
+        const mesh = obj as THREE.Mesh;
+        if (mesh.geometry) {
+          mesh.geometry.dispose();
+          disposedCount++;
+        }
+        if (mesh.material) {
+          if (Array.isArray(mesh.material)) {
+            mesh.material.forEach((m) => m.dispose());
+          } else {
+            mesh.material.dispose();
+          }
+        }
+      }
+    });
+    return disposedCount;
+  }
+
   public dispose(): void {
+    this.renderer.domElement.removeEventListener('webglcontextlost', this.handleContextLost);
+    this.renderer.domElement.removeEventListener('webglcontextrestored', this.handleContextRestored);
     this.renderer.dispose();
     if (this.ownsCanvas && this.renderer.domElement.parentElement) {
       this.renderer.domElement.parentElement.removeChild(this.renderer.domElement);

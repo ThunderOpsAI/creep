@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
-import { BookOpen, Skull, Users, Volume2, Sparkles, Sliders, ChevronDown, ChevronUp } from 'lucide-react';
+import { BookOpen, Skull, Users, Volume2, Sparkles, Sliders, ChevronDown, ChevronUp, RotateCcw, Calendar } from 'lucide-react';
+import { DifficultySandboxConfig, PERK_DEFINITIONS, SurvivalPerk } from '../game/systems/GameState';
+import { DossierStore } from '../game/systems/SettingsStore';
 
 interface TitleScreenProps {
   onStartSolo: (
@@ -8,32 +10,52 @@ interface TitleScreenProps {
       monochromeVHS: boolean;
       relentlessStalker: boolean;
       fragileSanity: boolean;
+      doppelgangerPhantom?: boolean;
     },
-    isBlueLantern: boolean
+    isBlueLantern: boolean,
+    perk: SurvivalPerk
   ) => void;
+  onStartDailyChallenge?: () => void;
   onStartCoop: () => void;
+  onContinueCheckpoint?: () => void;
+  hasCheckpoint?: boolean;
   onOpenRojoHub: () => void;
   lanternUnlocked?: boolean;
+  sandboxDifficulty?: DifficultySandboxConfig;
+  onUpdateSandboxDifficulty?: (next: DifficultySandboxConfig) => void;
 }
 
 export const TitleScreen: React.FC<TitleScreenProps> = ({
   onStartSolo,
+  onStartDailyChallenge,
   onStartCoop,
+  onContinueCheckpoint,
+  hasCheckpoint = false,
   onOpenRojoHub,
+  sandboxDifficulty,
+  onUpdateSandboxDifficulty,
 }) => {
   const [zippoOnly, setZippoOnly] = useState<boolean>(false);
   const [monochromeVHS, setMonochromeVHS] = useState<boolean>(false);
   const [relentlessStalker, setRelentlessStalker] = useState<boolean>(false);
   const [fragileSanity, setFragileSanity] = useState<boolean>(false);
+  const [doppelgangerPhantom, setDoppelgangerPhantom] = useState<boolean>(false);
   const [isBlueLantern, setIsBlueLantern] = useState<boolean>(false);
+  const [selectedPerk, setSelectedPerk] = useState<SurvivalPerk>('None');
   const [showMutators, setShowMutators] = useState<boolean>(false);
+  const [showSandbox, setShowSandbox] = useState<boolean>(false);
   const [portraitError, setPortraitError] = useState<boolean>(false);
+  const dossier = DossierStore.load();
+  const dailySpec = DossierStore.getDailyChallengeSpec();
+  const dailyBest = dossier?.dailyRecords?.[dailySpec.dateKey];
+  const activePerkDef = PERK_DEFINITIONS.find((p) => p.id === selectedPerk) ?? PERK_DEFINITIONS[0];
 
   let multiplier = 1.0;
   if (zippoOnly) multiplier += 0.6;
   if (monochromeVHS) multiplier += 0.4;
   if (relentlessStalker) multiplier += 0.8;
   if (fragileSanity) multiplier += 0.5;
+  if (doppelgangerPhantom) multiplier += 0.9;
 
   return (
     <div className="absolute inset-0 z-30 flex flex-col justify-between p-6 md:px-12 md:py-8 bg-gradient-to-r from-black/95 via-black/75 to-black/50 pointer-events-auto select-none overflow-y-auto">
@@ -162,8 +184,138 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                   </span>
                   <span className="font-tabular text-stone-400">+0.5x</span>
                 </label>
+
+                <label className="flex items-center justify-between gap-2 cursor-pointer sm:col-span-2">
+                  <span className="flex items-center gap-2">
+                    <input
+                      type="checkbox"
+                      checked={doppelgangerPhantom}
+                      onChange={(e) => setDoppelgangerPhantom(e.target.checked)}
+                      className="rounded bg-stone-900 border-stone-700 text-red-600 focus:ring-0"
+                    />
+                    <span>Doppelgänger Shadow Phantom (Cross-Floor Stalker)</span>
+                  </span>
+                  <span className="font-tabular text-red-300">+0.9x</span>
+                </label>
               </div>
             )}
+
+            {/* Custom Difficulty Sandbox Builder (#112) */}
+            {sandboxDifficulty && onUpdateSandboxDifficulty && (
+              <div className="mt-3 pt-2.5 border-t border-stone-800/80 text-xs font-prose">
+                <button
+                  onClick={() => setShowSandbox(!showSandbox)}
+                  className="flex items-center justify-between w-full text-stone-300 hover:text-white cursor-pointer"
+                >
+                  <span>Custom Difficulty Sandbox ({sandboxDifficulty.enabled ? 'ACTIVE' : 'Standard'})</span>
+                  <span className="text-stone-400 text-[11px] font-mono">
+                    {showSandbox ? 'Hide' : 'Configure'}
+                  </span>
+                </button>
+                {showSandbox && (
+                  <div className="mt-2.5 space-y-2 rounded bg-stone-900/70 p-2.5 border border-stone-800 font-mono text-[11px]">
+                    <label className="flex items-center justify-between cursor-pointer text-amber-200">
+                      <span>Enable Custom Sandbox Multipliers</span>
+                      <input
+                        type="checkbox"
+                        checked={sandboxDifficulty.enabled}
+                        onChange={(e) =>
+                          onUpdateSandboxDifficulty({ ...sandboxDifficulty, enabled: e.target.checked })
+                        }
+                        className="accent-amber-500"
+                      />
+                    </label>
+                    <label className="block">
+                      <span className="flex justify-between text-stone-300">
+                        <span>Stalker Speed</span>
+                        <span>{sandboxDifficulty.stalkerSpeedMult.toFixed(2)}x</span>
+                      </span>
+                      <input
+                        type="range"
+                        min={0.6}
+                        max={1.5}
+                        step={0.05}
+                        value={sandboxDifficulty.stalkerSpeedMult}
+                        onChange={(e) =>
+                          onUpdateSandboxDifficulty({
+                            ...sandboxDifficulty,
+                            enabled: true,
+                            stalkerSpeedMult: parseFloat(e.target.value),
+                          })
+                        }
+                        className="w-full accent-red-500"
+                      />
+                    </label>
+                    <label className="block">
+                      <span className="flex justify-between text-stone-300">
+                        <span>Stalker Hearing</span>
+                        <span>{sandboxDifficulty.stalkerHearingMult.toFixed(2)}x</span>
+                      </span>
+                      <input
+                        type="range"
+                        min={0.6}
+                        max={1.6}
+                        step={0.05}
+                        value={sandboxDifficulty.stalkerHearingMult}
+                        onChange={(e) =>
+                          onUpdateSandboxDifficulty({
+                            ...sandboxDifficulty,
+                            enabled: true,
+                            stalkerHearingMult: parseFloat(e.target.value),
+                          })
+                        }
+                        className="w-full accent-red-500"
+                      />
+                    </label>
+                    <label className="block">
+                      <span className="flex justify-between text-stone-300">
+                        <span>Battery Drain</span>
+                        <span>{sandboxDifficulty.batteryDrainMult.toFixed(2)}x</span>
+                      </span>
+                      <input
+                        type="range"
+                        min={0.5}
+                        max={2.0}
+                        step={0.1}
+                        value={sandboxDifficulty.batteryDrainMult}
+                        onChange={(e) =>
+                          onUpdateSandboxDifficulty({
+                            ...sandboxDifficulty,
+                            enabled: true,
+                            batteryDrainMult: parseFloat(e.target.value),
+                          })
+                        }
+                        className="w-full accent-amber-500"
+                      />
+                    </label>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* 8-Perk Survival Loadout Selector (#39) */}
+            <div className="mt-3 pt-2.5 border-t border-stone-800/80 space-y-1.5 text-xs font-prose">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-stone-300">Survival Perk</span>
+                <select
+                  value={selectedPerk}
+                  onChange={(e) => setSelectedPerk(e.target.value as SurvivalPerk)}
+                  className="bg-stone-900 border border-stone-700 rounded px-2 py-1 text-xs font-mono text-amber-200 cursor-pointer"
+                >
+                  {PERK_DEFINITIONS.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              {activePerkDef.id !== 'None' && (
+                <div className="text-[11px] font-mono text-stone-400">
+                  <span className="text-emerald-400">{activePerkDef.bonus}</span> ·{' '}
+                  <span className="text-red-400">{activePerkDef.tradeoff}</span>
+                </div>
+              )}
+            </div>
 
             <div className="mt-3 pt-2.5 border-t border-stone-800/80 flex items-center justify-between text-xs font-prose">
               <span className="text-stone-300 flex items-center gap-1.5">
@@ -180,13 +332,26 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                 <span>{isBlueLantern ? 'Pale Blue Flame' : 'Warm Amber Flame'}</span>
               </label>
             </div>
+
+            {dossier && dossier.totalRunsCompleted > 0 && (
+              <div className="mt-2.5 pt-2 border-t border-stone-800/80 flex items-center justify-between text-[11px] font-mono text-stone-400">
+                <span>Dossier: {dossier.totalRunsCompleted} Clears</span>
+                <span>
+                  Best: {dossier.bestRank} · {dossier.fastestSeconds ? `${dossier.fastestSeconds}s` : '—'}
+                </span>
+              </div>
+            )}
           </div>
 
           {/* Primary Play Action Buttons */}
-          <div className="flex flex-wrap gap-4 mt-7">
+          <div className="flex flex-wrap gap-3.5 mt-7">
             <button
               onClick={() =>
-                onStartSolo({ zippoOnly, monochromeVHS, relentlessStalker, fragileSanity }, isBlueLantern)
+                onStartSolo(
+                  { zippoOnly, monochromeVHS, relentlessStalker, fragileSanity, doppelgangerPhantom },
+                  isBlueLantern,
+                  selectedPerk
+                )
               }
               className="group px-7 py-4 bg-gradient-to-r from-red-950 to-red-800 hover:from-red-900 hover:to-red-700 border border-red-600/80 text-stone-100 rounded-lg font-gothic font-bold tracking-wider text-sm flex items-center gap-3.5 shadow-[0_14px_40px_rgba(127,29,29,0.5)] transition-transform duration-150 hover:scale-[1.02] active:scale-[0.98] whitespace-nowrap shrink-0 cursor-pointer"
             >
@@ -199,9 +364,39 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
               </div>
             </button>
 
+            {onStartDailyChallenge && (
+              <button
+                onClick={onStartDailyChallenge}
+                className="group px-5 py-4 bg-stone-950/95 hover:bg-stone-900 border border-amber-700/80 text-amber-100 rounded-lg font-gothic font-bold tracking-wider text-sm flex items-center gap-3 shadow-2xl transition-transform duration-150 hover:scale-[1.02] active:scale-[0.98] whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <Calendar className="w-5 h-5 text-amber-400 shrink-0" />
+                <div className="text-left">
+                  <div className="text-[10px] font-mono font-normal text-amber-300/85">
+                    Daily #{dailySpec.seed} · {dailyBest ? `Best ${dailyBest.rank}` : dailySpec.title}
+                  </div>
+                  <div className="text-sm font-bold">Daily Challenge</div>
+                </div>
+              </button>
+            )}
+
+            {hasCheckpoint && onContinueCheckpoint && (
+              <button
+                onClick={onContinueCheckpoint}
+                className="group px-6 py-4 bg-amber-950/90 hover:bg-amber-900 border border-amber-600/80 text-amber-100 rounded-lg font-gothic font-bold tracking-wider text-sm flex items-center gap-3 shadow-2xl transition-transform duration-150 hover:scale-[1.02] active:scale-[0.98] whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <RotateCcw className="w-5 h-5 text-amber-300 shrink-0" />
+                <div className="text-left">
+                  <div className="text-[11px] font-prose font-normal text-amber-200/80">
+                    Saved Checkpoint Found
+                  </div>
+                  <div className="text-sm font-bold">Continue Run</div>
+                </div>
+              </button>
+            )}
+
             <button
               onClick={onStartCoop}
-              className="group px-7 py-4 bg-stone-950/90 hover:bg-stone-900 border border-stone-700/80 hover:border-amber-700/70 text-stone-100 rounded-lg font-gothic font-bold tracking-wider text-sm flex items-center gap-3.5 shadow-2xl transition-transform duration-150 hover:scale-[1.02] active:scale-[0.98] whitespace-nowrap shrink-0 cursor-pointer"
+              className="group px-6 py-4 bg-stone-950/90 hover:bg-stone-900 border border-stone-700/80 hover:border-amber-700/70 text-stone-100 rounded-lg font-gothic font-bold tracking-wider text-sm flex items-center gap-3.5 shadow-2xl transition-transform duration-150 hover:scale-[1.02] active:scale-[0.98] whitespace-nowrap shrink-0 cursor-pointer"
             >
               <Users className="w-5 h-5 text-amber-400/90 group-hover:scale-105 transition-transform shrink-0" />
               <div className="text-left">

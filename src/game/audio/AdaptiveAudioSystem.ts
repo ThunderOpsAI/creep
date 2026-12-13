@@ -83,19 +83,25 @@ export class AdaptiveAudioSystem {
   private triggerHeartbeat(gainLevel: number): void {
     if (!this.ctx || !this.masterGain) return;
     const now = this.ctx.currentTime;
-    const osc = this.ctx.createOscillator();
-    const gain = this.ctx.createGain();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(58, now);
-    osc.frequency.exponentialRampToValueAtTime(32, now + 0.14);
+    const pulse = (offset: number, startHz: number, level: number) => {
+      const osc = this.ctx!.createOscillator();
+      const gain = this.ctx!.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(startHz, now + offset);
+      osc.frequency.exponentialRampToValueAtTime(30, now + offset + 0.13);
 
-    gain.gain.setValueAtTime(0.001, now);
-    gain.gain.exponentialRampToValueAtTime(gainLevel, now + 0.02);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+      gain.gain.setValueAtTime(0.001, now + offset);
+      gain.gain.exponentialRampToValueAtTime(level, now + offset + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.17);
 
-    osc.connect(gain);
-    gain.connect(this.masterGain);
-    osc.start(now);
-    osc.stop(now + 0.2);
+      osc.connect(gain);
+      gain.connect(this.masterGain!);
+      osc.start(now + offset);
+      osc.stop(now + offset + 0.19);
+    };
+
+    // Realistic lub-dub double heartbeat (#45)
+    pulse(0, 62, gainLevel);
+    pulse(0.16, 48, gainLevel * 0.72);
   }
 }

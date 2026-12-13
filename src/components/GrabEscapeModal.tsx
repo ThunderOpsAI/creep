@@ -1,9 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { AlertTriangle, Crosshair, Hand, RotateCw, ShieldAlert } from 'lucide-react';
+import { AlertTriangle, Camera, Crosshair, Hand, RotateCw, ShieldAlert } from 'lucide-react';
 import { GrabMinigameType } from '../game/HorrorEngine';
 
 interface GrabEscapeModalProps {
   minigameType: GrabMinigameType;
+  flashBulbs?: number;
+  onFlashbulbCounter?: () => void;
   onFeedback: (kind: 'hit' | 'miss' | 'progress') => void;
   onComplete: (escaped: boolean) => void;
 }
@@ -22,6 +24,8 @@ function generateSequence(length: number): SequenceKey[] {
 
 export const GrabEscapeModal: React.FC<GrabEscapeModalProps> = ({
   minigameType,
+  flashBulbs = 0,
+  onFlashbulbCounter,
   onFeedback,
   onComplete,
 }) => {
@@ -171,10 +175,22 @@ export const GrabEscapeModal: React.FC<GrabEscapeModalProps> = ({
     }
   };
 
+  const handleFlashbulbEscape = () => {
+    if (resolvedRef.current || flashBulbs <= 0 || !onFlashbulbCounter) return;
+    resolvedRef.current = true;
+    onFlashbulbCounter();
+  };
+
   // Keyboard listener
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (resolvedRef.current || e.repeat) return;
+
+      if (e.code === 'KeyQ' && flashBulbs > 0 && onFlashbulbCounter) {
+        e.preventDefault();
+        handleFlashbulbEscape();
+        return;
+      }
 
       if (minigameType === 'mash' && (e.code === 'Space' || e.code === 'KeyE')) {
         e.preventDefault();
@@ -203,7 +219,7 @@ export const GrabEscapeModal: React.FC<GrabEscapeModalProps> = ({
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [minigameType, sequence]);
+  }, [minigameType, sequence, flashBulbs, onFlashbulbCounter]);
 
   const timePct = Math.max(0, Math.min(100, (timeLeft / totalTime) * 100));
 
@@ -373,12 +389,22 @@ export const GrabEscapeModal: React.FC<GrabEscapeModalProps> = ({
           </div>
         )}
 
-        <div className="mt-4 pt-3 border-t border-stone-800/80 flex items-center justify-between text-[10px] font-mono text-stone-500">
+        {flashBulbs > 0 && onFlashbulbCounter && (
+          <button
+            onClick={handleFlashbulbEscape}
+            className="mt-4 w-full py-2.5 bg-cyan-950/90 hover:bg-cyan-900 border border-cyan-500/80 text-cyan-100 font-mono font-bold text-xs tracking-wider uppercase rounded flex items-center justify-center gap-2 cursor-pointer"
+          >
+            <Camera className="w-4 h-4 text-cyan-300" />
+            <span>Flashbulb Counter-Escape [Q] ({flashBulbs} left · Unharmed)</span>
+          </button>
+        )}
+
+        <div className="mt-4 pt-3 border-t border-stone-800/80 flex items-center justify-between text-[10px] font-mono text-stone-400">
           <span className="flex items-center gap-1">
-            <ShieldAlert className="w-3 h-3 text-red-500" />
-            Escaping leaves you Wounded
+            <ShieldAlert className="w-3 h-3 text-amber-400" />
+            Break Free: -15 HP
           </span>
-          <span>Fail = Taken</span>
+          <span className="text-red-400 font-bold">Lose Struggle: -50 HP</span>
         </div>
       </div>
     </div>

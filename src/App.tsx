@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { HorrorEngine, GrabMinigameType } from './game/HorrorEngine';
-import { GameStats, HideStyle, INITIAL_GAME_STATE, LevelAct } from './game/systems/GameState';
+import { GameStats, HideStyle, INITIAL_GAME_STATE, LevelAct, SurvivalPerk } from './game/systems/GameState';
 import { InteractiveObject } from './game/world/LevelBuilder';
 import { HorrorHUD } from './components/HorrorHUD';
 import { LoadingScreen } from './components/LoadingScreen';
@@ -12,7 +12,18 @@ import { GameOverModal } from './components/GameOverModal';
 import { VictoryModal } from './components/VictoryModal';
 import { GrabEscapeModal } from './components/GrabEscapeModal';
 import { SettingsPauseModal } from './components/SettingsPauseModal';
+import { BreakerPanelModal } from './components/BreakerPanelModal';
+import { EstateMapModal } from './components/EstateMapModal';
+import { VhsPlayerModal } from './components/VhsPlayerModal';
+import { MobileTouchControls } from './components/MobileTouchControls';
+import { EvidenceJournalModal } from './components/EvidenceJournalModal';
+import { LockpickModal } from './components/LockpickModal';
+import { CoopPingWheel } from './components/CoopPingWheel';
 import { GameSettings, SettingsStore } from './game/systems/SettingsStore';
+import { CheckpointSystem } from './game/systems/CheckpointSystem';
+import { PostProcessSystem } from './game/systems/PostProcessSystem';
+
+const postProcessEval = new PostProcessSystem();
 
 export default function App() {
   const canvasMountRef = useRef<HTMLDivElement>(null);
@@ -31,9 +42,16 @@ export default function App() {
   const [showRojoHub, setShowRojoHub] = useState<boolean>(false);
   const [activeLoreNote, setActiveLoreNote] = useState<{ title: string; body: string } | null>(null);
   const [showPadlockModal, setShowPadlockModal] = useState<boolean>(false);
+  const [showBreakerModal, setShowBreakerModal] = useState<boolean>(false);
+  const [showMapModal, setShowMapModal] = useState<boolean>(false);
+  const [showVhsModal, setShowVhsModal] = useState<boolean>(false);
+  const [showJournalModal, setShowJournalModal] = useState<boolean>(false);
+  const [activeLockpickCabinetId, setActiveLockpickCabinetId] = useState<string | null>(null);
+  const [showPingWheel, setShowPingWheel] = useState<boolean>(false);
   const [activeGrabMinigame, setActiveGrabMinigame] = useState<GrabMinigameType | null>(null);
   const [isPaused, setIsPaused] = useState<boolean>(false);
   const [settings, setSettings] = useState<GameSettings>(() => SettingsStore.load());
+  const [hasCheckpoint, setHasCheckpoint] = useState<boolean>(() => Boolean(CheckpointSystem.load().data));
 
   // Initialize Three.js Horror Engine once
   useEffect(() => {
@@ -61,21 +79,59 @@ export default function App() {
 
     engine.onReadNote = (title: string, body: string) => {
       setActiveLoreNote({ title, body });
-      if (document.pointerLockElement) {
-        document.exitPointerLock();
-      }
+      if (document.pointerLockElement) document.exitPointerLock();
     };
 
     engine.onOpenPadlockUI = () => {
       setShowPadlockModal(true);
-      if (document.pointerLockElement) {
-        document.exitPointerLock();
-      }
+      if (document.pointerLockElement) document.exitPointerLock();
+    };
+
+    engine.onOpenBreakerUI = () => {
+      setShowBreakerModal(true);
+      if (document.pointerLockElement) document.exitPointerLock();
+    };
+
+    engine.onToggleMapUI = () => {
+      setShowMapModal((prev) => {
+        const next = !prev;
+        if (next && document.pointerLockElement) document.exitPointerLock();
+        return next;
+      });
+    };
+
+    engine.onOpenVhsUI = () => {
+      setShowVhsModal(true);
+      if (document.pointerLockElement) document.exitPointerLock();
+    };
+
+    engine.onOpenJournalUI = () => {
+      setShowJournalModal((prev) => {
+        const next = !prev;
+        if (next && document.pointerLockElement) document.exitPointerLock();
+        return next;
+      });
+    };
+
+    engine.onOpenLockpickUI = (cabinetId: string) => {
+      setActiveLockpickCabinetId(cabinetId);
+      if (document.pointerLockElement) document.exitPointerLock();
+    };
+
+    engine.onPingWheelChange = (open: boolean) => {
+      setShowPingWheel(open);
+      if (open && document.pointerLockElement) document.exitPointerLock();
     };
 
     engine.onGrabStarted = (minigameType: GrabMinigameType) => {
       setActiveLoreNote(null);
       setShowPadlockModal(false);
+      setShowBreakerModal(false);
+      setShowMapModal(false);
+      setShowVhsModal(false);
+      setShowJournalModal(false);
+      setActiveLockpickCabinetId(null);
+      setShowPingWheel(false);
       setActiveGrabMinigame(minigameType);
     };
 
@@ -97,15 +153,40 @@ export default function App() {
   };
 
   const handleStartSolo = (
-    mutators: { zippoOnly: boolean; monochromeVHS: boolean; relentlessStalker: boolean; fragileSanity: boolean },
-    isBlueLantern: boolean
+    mutators: {
+      zippoOnly: boolean;
+      monochromeVHS: boolean;
+      relentlessStalker: boolean;
+      fragileSanity: boolean;
+      doppelgangerPhantom?: boolean;
+    },
+    isBlueLantern: boolean,
+    perk: SurvivalPerk
   ) => {
     setShowTitleScreen(false);
     if (engineRef.current) {
       engineRef.current.stats.soloMutators = mutators;
       engineRef.current.stats.isBlueLantern = isBlueLantern;
+      engineRef.current.setEquippedPerk(perk);
       engineRef.current.soundSynth.activate();
       engineRef.current.startAct1(true);
+    }
+  };
+
+  const handleStartDailyChallenge = () => {
+    setShowTitleScreen(false);
+    if (engineRef.current) {
+      engineRef.current.soundSynth.activate();
+      engineRef.current.startDailyChallenge();
+    }
+  };
+
+  const handleContinueCheckpoint = () => {
+    if (!engineRef.current) return;
+    engineRef.current.soundSynth.activate();
+    const res = engineRef.current.resumeFromCheckpoint();
+    if (res.resumed) {
+      setShowTitleScreen(false);
     }
   };
 
@@ -127,10 +208,16 @@ export default function App() {
   const handleRestart = () => {
     setActiveGrabMinigame(null);
     setTargetHideInfo(null);
+    setShowBreakerModal(false);
+    setShowMapModal(false);
+    setShowVhsModal(false);
+    setShowJournalModal(false);
+    setActiveLockpickCabinetId(null);
+    setShowPingWheel(false);
     if (engineRef.current) {
       engineRef.current.restartGame();
     }
-    setShowTitleScreen(false);
+    setShowTitleScreen(true);
   };
 
   const handleUnlockPadlock = (code: string): boolean => {
@@ -138,25 +225,54 @@ export default function App() {
     return engineRef.current.submitPadlockCode(code);
   };
 
+  const filmUniforms = postProcessEval.compute(
+    stats.sanity,
+    stats.stressLevel,
+    false,
+    settings.jumpscareIntensity,
+    {
+      heartRateBpm: stats.heartRateBpm,
+      oxygen: stats.oxygen,
+      isWounded: stats.isWounded,
+      mudVignetteTimer: stats.mudVignetteTimer,
+      lensGlareIntensity: stats.lensGlareIntensity,
+      filmStock: settings.filmStock,
+      colorblindMode: settings.colorblindMode,
+      monochromeVHS: stats.soloMutators.monochromeVHS,
+    }
+  );
+
   return (
     <div className="relative w-screen h-screen overflow-hidden bg-black select-none">
-      {/* 1. Isolated 3D WebGL Canvas Container */}
-      <div ref={canvasMountRef} className="absolute inset-0 w-full h-full">
+      {/* 1. Isolated 3D WebGL Canvas Container (#80 Film Stock + #115 Colorblind Filter) */}
+      <div
+        ref={canvasMountRef}
+        className="absolute inset-0 w-full h-full"
+        style={filmUniforms.filmCssFilter ? { filter: filmUniforms.filmCssFilter } : undefined}
+      >
         <canvas ref={canvasRef} className="w-full h-full block cursor-crosshair" />
       </div>
 
       {/* 2. Atmospheric Prelude Loading Screen */}
-      {showLoadingScreen && (
-        <LoadingScreen onComplete={handleLoadingComplete} />
-      )}
+      {showLoadingScreen && <LoadingScreen onComplete={handleLoadingComplete} />}
 
       {/* 3. Main Menu Overlay */}
       {!showLoadingScreen && showTitleScreen && (
         <TitleScreen
           onStartSolo={handleStartSolo}
+          onStartDailyChallenge={handleStartDailyChallenge}
           onStartCoop={handleStartCoop}
+          onContinueCheckpoint={handleContinueCheckpoint}
+          hasCheckpoint={hasCheckpoint}
           onOpenRojoHub={() => setShowRojoHub(true)}
           lanternUnlocked={stats.lanternSkinUnlocked}
+          sandboxDifficulty={settings.sandboxDifficulty}
+          onUpdateSandboxDifficulty={(nextSandbox) => {
+            const next = { ...settings, sandboxDifficulty: nextSandbox };
+            setSettings(next);
+            SettingsStore.save(next);
+            engineRef.current?.applySettings(next);
+          }}
         />
       )}
 
@@ -169,7 +285,21 @@ export default function App() {
           targetHideInfo={targetHideInfo}
           isMuted={isMuted}
           isCrouching={isCrouching}
+          closedCaptions={settings.closedCaptions}
+          diegeticHud={settings.diegeticHud}
+          showPerfOverlay={settings.showPerfOverlay}
+          highContrastOutlines={settings.highContrastOutlines}
           onToggleMute={handleToggleMute}
+          onOpenMap={() => {
+            setShowMapModal(true);
+            if (document.pointerLockElement) document.exitPointerLock();
+          }}
+          onOpenJournal={() => {
+            setShowJournalModal(true);
+            if (document.pointerLockElement) document.exitPointerLock();
+          }}
+          onExitPhotoMode={() => engineRef.current?.togglePhotoMode()}
+          onSelectToolSlot={(slot) => engineRef.current?.selectToolSlot(slot)}
           onOpenRojoHub={() => {
             setShowRojoHub(true);
             if (document.pointerLockElement) document.exitPointerLock();
@@ -181,8 +311,37 @@ export default function App() {
       {showPadlockModal && (
         <PadlockModal
           onUnlock={handleUnlockPadlock}
+          onTumblerClick={(jammed) => engineRef.current?.playPadlockClick(jammed)}
           onClose={() => setShowPadlockModal(false)}
           isPowerRestored={stats.isGeneratorRestored}
+        />
+      )}
+
+      {/* 5b. Tactile 1974 Breaker Panel Minigame Modal (#31) */}
+      {showBreakerModal && (
+        <BreakerPanelModal
+          onToggleClick={(jammed) => engineRef.current?.playPadlockClick(jammed)}
+          onComplete={() => engineRef.current?.completeBreakerRestoration()}
+          onClose={() => setShowBreakerModal(false)}
+        />
+      )}
+
+      {/* 5c. Collectible 5-Floor Estate Blueprint Map Modal (#52) */}
+      {showMapModal && (
+        <EstateMapModal
+          currentFloor={stats.currentFloor}
+          currentRoomName={stats.currentRoomName}
+          visitedRooms={stats.visitedRooms}
+          hasBlueprint={stats.hasEstateBlueprint}
+          onClose={() => setShowMapModal(false)}
+        />
+      )}
+
+      {/* 5d. Playable 1974 CRT VHS Tape Modal (#40) */}
+      {showVhsModal && (
+        <VhsPlayerModal
+          recoveredTapes={stats.vhsTapesRecovered}
+          onClose={() => setShowVhsModal(false)}
         />
       )}
 
@@ -199,6 +358,11 @@ export default function App() {
       {activeGrabMinigame && currentAct !== 'GameOver' && currentAct !== 'Victory' && (
         <GrabEscapeModal
           minigameType={activeGrabMinigame}
+          flashBulbs={stats.cameraFlashBulbs}
+          onFlashbulbCounter={() => {
+            setActiveGrabMinigame(null);
+            engineRef.current?.useFlashbulbCounterEscape();
+          }}
           onFeedback={(kind) => engineRef.current?.playGrabStruggleFeedback(kind)}
           onComplete={(escaped) => {
             setActiveGrabMinigame(null);
@@ -228,6 +392,39 @@ export default function App() {
       {/* 10. Rojo Architecture & Luau Code Hub */}
       {showRojoHub && <RojoExportHub onClose={() => setShowRojoHub(false)} />}
 
+      {/* 5e. Harlan Field Journal & Evidence Codex (#111) */}
+      {showJournalModal && (
+        <EvidenceJournalModal
+          entries={stats.journalEntries}
+          photos={stats.photoEvidence}
+          padlockCode={stats.padlockCode}
+          isPadlockUnlocked={stats.isPadlockUnlocked}
+          dominantHabit={stats.dominantHabit}
+          onClose={() => setShowJournalModal(false)}
+        />
+      )}
+
+      {/* 5f. Apothecary Lockpicking Tension Minigame (#96) */}
+      {activeLockpickCabinetId && (
+        <LockpickModal
+          cabinetId={activeLockpickCabinetId}
+          onSuccess={(id) => {
+            engineRef.current?.completeLockedMedicineCabinet(id);
+            setActiveLockpickCabinetId(null);
+          }}
+          onNoiseFail={() => engineRef.current?.playPadlockClick(true)}
+          onClose={() => setActiveLockpickCabinetId(null)}
+        />
+      )}
+
+      {/* 5g. Co-op Squad Ping Radial Wheel (#118) */}
+      {showPingWheel && !showTitleScreen && !isPaused && (
+        <CoopPingWheel
+          onSelectPing={(label) => engineRef.current?.triggerCoopPing(label)}
+          onClose={() => setShowPingWheel(false)}
+        />
+      )}
+
       {/* 11. Pause & Settings Modal */}
       <SettingsPauseModal
         isOpen={isPaused}
@@ -238,63 +435,33 @@ export default function App() {
           engineRef.current?.applySettings(next);
         }}
         onResume={() => engineRef.current?.setPaused(false)}
-        onSaveCheckpoint={() => engineRef.current?.saveCheckpoint() ?? false}
+        onSaveCheckpoint={() => {
+          const ok = engineRef.current?.saveCheckpoint() ?? false;
+          if (ok) setHasCheckpoint(true);
+          return ok;
+        }}
         onResumeCheckpoint={() =>
           engineRef.current?.resumeFromCheckpoint() ?? {
             resumed: false,
             error: 'Engine not initialized',
           }
         }
+        onAudioCalibrationTest={(dir) => engineRef.current?.playAudioCalibrationTest(dir)}
+        onEnterPhotoMode={() => engineRef.current?.togglePhotoMode()}
         onQuitToTitle={() => {
           engineRef.current?.setPaused(false);
+          setHasCheckpoint(Boolean(CheckpointSystem.load().data));
           setShowTitleScreen(true);
         }}
       />
 
-      {/* 12. Mobile Touch Controls Overlay */}
+      {/* 12. Mobile Touch Controls Overlay (#55) */}
       {settings.mobileControlsEnabled && !showTitleScreen && !showLoadingScreen && !isPaused && (
-        <div className="fixed inset-x-4 bottom-4 z-40 flex items-end justify-between pointer-events-none">
-          <div className="grid grid-cols-3 gap-1.5 pointer-events-auto">
-            <div />
-            <button
-              onTouchStart={() => engineRef.current?.setVirtualKey('KeyW', true)}
-              onTouchEnd={() => engineRef.current?.setVirtualKey('KeyW', false)}
-              className="w-12 h-12 rounded bg-stone-900/80 border border-stone-700 text-stone-200 font-bold"
-            >W</button>
-            <div />
-            <button
-              onTouchStart={() => engineRef.current?.setVirtualKey('KeyA', true)}
-              onTouchEnd={() => engineRef.current?.setVirtualKey('KeyA', false)}
-              className="w-12 h-12 rounded bg-stone-900/80 border border-stone-700 text-stone-200 font-bold"
-            >A</button>
-            <button
-              onTouchStart={() => engineRef.current?.setVirtualKey('KeyS', true)}
-              onTouchEnd={() => engineRef.current?.setVirtualKey('KeyS', false)}
-              className="w-12 h-12 rounded bg-stone-900/80 border border-stone-700 text-stone-200 font-bold"
-            >S</button>
-            <button
-              onTouchStart={() => engineRef.current?.setVirtualKey('KeyD', true)}
-              onTouchEnd={() => engineRef.current?.setVirtualKey('KeyD', false)}
-              className="w-12 h-12 rounded bg-stone-900/80 border border-stone-700 text-stone-200 font-bold"
-            >D</button>
-          </div>
-          <div className="flex flex-col gap-2 pointer-events-auto">
-            <button
-              onClick={() => engineRef.current?.setPaused(true)}
-              className="px-3 py-2 rounded bg-stone-900/80 border border-stone-700 text-xs text-stone-200"
-            >Pause</button>
-            <button
-              onTouchStart={() => engineRef.current?.setVirtualKey('KeyE', true)}
-              onTouchEnd={() => engineRef.current?.setVirtualKey('KeyE', false)}
-              className="px-3 py-2 rounded bg-amber-700/80 border border-amber-500 text-xs text-white font-semibold"
-            >Interact</button>
-            <button
-              onTouchStart={() => engineRef.current?.setVirtualKey('KeyF', true)}
-              onTouchEnd={() => engineRef.current?.setVirtualKey('KeyF', false)}
-              className="px-3 py-2 rounded bg-stone-800/80 border border-stone-600 text-xs text-stone-200"
-            >Light</button>
-          </div>
-        </div>
+        <MobileTouchControls
+          onVirtualKey={(code, pressed) => engineRef.current?.setVirtualKey(code, pressed)}
+          onLookDelta={(dx, dy) => engineRef.current?.addLookDelta(dx, dy)}
+          onPause={() => engineRef.current?.setPaused(true)}
+        />
       )}
     </div>
   );

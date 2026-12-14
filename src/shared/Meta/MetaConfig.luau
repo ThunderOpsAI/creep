@@ -120,6 +120,10 @@ MetaConfig.LEADERBOARD_ESCAPES_NAME = "Crawlspace_MostEscapes_v1"
 MetaConfig.LEADERBOARD_SPEEDRUN_NAME = "Crawlspace_FastestEscapeMs_v1"
 MetaConfig.MAX_DAILY_QUESTS_PER_DAY = 3
 MetaConfig.MAX_PROCESSED_RECEIPTS = 100
+MetaConfig.MIN_VALID_ESCAPE_SECONDS = 10
+MetaConfig.MAX_VALID_ESCAPE_SECONDS = 86400
+MetaConfig.STREAK_BONUS_SCRAP_PER_DAY = 10
+MetaConfig.MAX_STREAK_BONUS_SCRAP = 50
 
 MetaConfig.DEFAULT_COSMETICS = {
     FlashlightSkin = "StandardCarbide",
@@ -400,6 +404,16 @@ function MetaConfig.CreateDefaultProfile(userId: number, now: number?): PlayerPr
         },
         ProcessedReceipts = {},
     }
+end
+
+function MetaConfig.FormatEscapeTime(seconds: number): string
+    if typeof(seconds) ~= "number" or seconds ~= seconds or seconds < 0 then
+        return "--:--"
+    end
+    local totalSeconds = math.floor(seconds)
+    local mins = math.floor(totalSeconds / 60)
+    local secs = totalSeconds % 60
+    return string.format("%02d:%02d", mins, secs)
 end
 
 return MetaConfig

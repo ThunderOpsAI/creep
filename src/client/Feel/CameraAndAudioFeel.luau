@@ -21,6 +21,8 @@ local BASE_FOV = 70
 local SPRINT_FOV = 78
 local DEFAULT_HEARTBEAT_ID = "rbxassetid://9113870216"
 local DEFAULT_BREATH_ID = "rbxassetid://9113870420"
+local DEFAULT_VENT_CREAK_ID = "rbxassetid://9113870612"
+local DEFAULT_STALKER_FOOTSTEP_ID = "rbxassetid://9113870824"
 
 local isInitialized = false
 local isSprintingState = false
@@ -288,7 +290,14 @@ function CameraAndAudioFeel.ClearProximityDanger()
 	proximityTension = 0
 end
 
-function CameraAndAudioFeel.PlaySpatialSFX(soundId: string, worldPos: Vector3, volume: number?)
+local function playSpatialCue(
+	soundId: string,
+	worldPos: Vector3,
+	volume: number,
+	playbackSpeed: number,
+	minDist: number,
+	maxDist: number
+)
 	if not isInitialized then
 		CameraAndAudioFeel.Init()
 	end
@@ -306,10 +315,11 @@ function CameraAndAudioFeel.PlaySpatialSFX(soundId: string, worldPos: Vector3, v
 	local sound = Instance.new("Sound")
 	sound.Name = "SpatialSFX"
 	sound.SoundId = soundId
-	sound.Volume = math.clamp(volume or 0.75, 0, 2)
+	sound.Volume = math.clamp(volume, 0, 2)
+	sound.PlaybackSpeed = math.clamp(playbackSpeed, 0.5, 2)
 	sound.RollOffMode = Enum.RollOffMode.InverseTapered
-	sound.RollOffMinDistance = 8
-	sound.RollOffMaxDistance = 75
+	sound.RollOffMinDistance = minDist
+	sound.RollOffMaxDistance = maxDist
 	sound.SoundGroup = sfxGroup
 	sound.Parent = anchor
 
@@ -339,6 +349,25 @@ function CameraAndAudioFeel.PlaySpatialSFX(soundId: string, worldPos: Vector3, v
 	task.delay(12, cleanup)
 
 	sound:Play()
+end
+
+function CameraAndAudioFeel.PlaySpatialSFX(soundId: string, worldPos: Vector3, volume: number?)
+	playSpatialCue(soundId, worldPos, volume or 0.75, 1, 8, 75)
+end
+
+function CameraAndAudioFeel.PlayVentCreak(worldPos: Vector3, intensity: number?, soundId: string?)
+	local level = math.clamp(intensity or 0.65, 0.05, 1)
+	local pitch = 0.92 + math.random() * 0.16
+	playSpatialCue(soundId or DEFAULT_VENT_CREAK_ID, worldPos, 0.35 + level * 0.55, pitch, 6, 65)
+end
+
+function CameraAndAudioFeel.PlayStalkerFootstep(worldPos: Vector3, intensity: number?, soundId: string?)
+	local level = math.clamp(intensity or 0.85, 0.05, 1)
+	local pitch = 0.84 + math.random() * 0.14
+	playSpatialCue(soundId or DEFAULT_STALKER_FOOTSTEP_ID, worldPos, 0.45 + level * 0.75, pitch, 10, 85)
+	if level >= 0.5 then
+		CameraAndAudioFeel.AddCameraTrauma(level * 0.18, 0.14)
+	end
 end
 
 function CameraAndAudioFeel.Destroy()

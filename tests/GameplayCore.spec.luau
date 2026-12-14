@@ -478,6 +478,137 @@ runTest("HuntDirector CrawlspaceVentKick rejects exploits, enforces cooldown, an
     assertTrue(resAfterLeave.Allowed, "PlayerRemoving resets per-player vent kick cooldown")
 end)
 
+runTest("HuntDirector escalates Stalker aggression with stage, objectives, and critical noise", function()
+    local now = 0
+    NoiseBus.Reset()
+    HuntDirector.Reset()
+    HuntDirector.Init({
+        PlayerCount = 1,
+        Clock = function() return now end,
+        NoiseBusOptions = { Clock = function() return now end },
+    })
+
+    local baseAggro = HuntDirector.GetAggressionLevel()
+    assertNear(baseAggro, PacingConfig.AGGRESSION.BaseStage1, 0.001, "Stage 1 base aggression")
+
+    -- Complete key + fuse -> escalates to Stage 2 + fuse bonus
+    HuntDirector.OnObjectiveCompleted({ UserId = 1 }, "key_servants")
+    HuntDirector.OnObjectiveCompleted({ UserId = 1 }, "fuse_1")
+    local stage2Aggro = HuntDirector.GetAggressionLevel()
+    assertTrue(stage2Aggro > baseAggro, "Aggression increases on Stage 2 + fuse")
+    assertNear(
+        stage2Aggro,
+        PacingConfig.AGGRESSION.BaseStage2 + PacingConfig.AGGRESSION.PerFuseBonus,
+        0.001,
+        "Stage 2 + 1 fuse aggression"
+    )
+
+    -- Critical noise at stalker position increments criticalNoiseCount
+    NoiseBus.EmitNoise({ X = 0, Y = 0, Z = 0 }, PacingConfig.STAGE_1_CRITICAL_NOISE_DB + 5, nil, "VentKick")
+    HuntDirector.EvaluateStalkerTarget({ X = 0, Y = 0, Z = 0 })
+    local snap = HuntDirector.GetDirectorSnapshot()
+    assertTrue(snap.AggressionLevel > stage2Aggro, "Critical noise increases AggressionLevel")
+
+    local speedMult, hearMult = PacingConfig.GetAggressionMultipliers(snap.AggressionLevel)
+    assertTrue(speedMult > 1.0 and hearMult > 1.0, "Aggression multipliers scale above 1.0")
+end)
+
+runTest("NoiseBus ValidateAndEmitDecoy enforces range, cooldown, server dB, and PlayerRemoving", function()
+    local now = 10.0
+    local playerRemovingSignal = createSignal()
+    NoiseBus.Reset()
+    NoiseBus.Init({
+        Clock = function() return now end,
+        PlayersService = { PlayerRemoving = playerRemovingSignal },
+    })
+
+    local player1 = {
+        UserId = 101,
+        Character = {
+            HumanoidRootPart = { Position = { X = 0, Y = 0, Z = 0 } },
+        },
+    }
+
+    -- Invalid position rejected
+    local badPos = NoiseBus.ValidateAndEmitDecoy(player1, { X = 0 / 0, Y = 0, Z = 0 })
+    assertTrue(not badPos.Allowed, "Rejects NaN decoy position")
+    assertEqual(badPos.ReasonCode, "InvalidPosition", "InvalidPosition reason")
+
+    -- Out of range rejected
+    local farPos = NoiseBus.ValidateAndEmitDecoy(player1, { X = 100, Y = 0, Z = 0 })
+    assertTrue(not farPos.Allowed, "Rejects out-of-range decoy")
+    assertEqual(farPos.ReasonCode, "OutOfRange", "OutOfRange reason")
+
+    -- Valid decoy emits server-authoritative dB
+    local okDecoy = NoiseBus.ValidateAndEmitDecoy(player1, { X = 10, Y = 0, Z = 0 })
+    assertTrue(okDecoy.Allowed, "Valid decoy allowed")
+    assertEqual(okDecoy.EffectiveDb, PacingConfig.DECOY.NoiseDb, "Uses server-authoritative decoy dB")
+
+    -- Cooldown enforced
+    now = 12.0
+    local cdDecoy = NoiseBus.ValidateAndEmitDecoy(player1, { X = 10, Y = 0, Z = 0 })
+    assertTrue(not cdDecoy.Allowed, "Enforces decoy cooldown")
+    assertEqual(cdDecoy.ReasonCode, "Cooldown", "Cooldown reason")
+
+    -- PlayerRemoving clears cooldown
+    playerRemovingSignal:Fire(player1)
+    local afterLeave = NoiseBus.ValidateAndEmitDecoy(player1, { X = 10, Y = 0, Z = 0 })
+    assertTrue(afterLeave.Allowed, "PlayerRemoving clears decoy cooldown")
+end)
+
+runTest("HuntDirector ValidateVentCrawl and HandleVentCrawlRequest enforce open state, range, and cooldown", function()
+    local now = 20.0
+    local playerRemovingSignal = createSignal()
+    HuntDirector.Reset()
+    HuntDirector.Init({
+        PlayerCount = 1,
+        Clock = function() return now end,
+        PlayersService = { PlayerRemoving = playerRemovingSignal },
+    })
+
+    local player1 = {
+        UserId = 202,
+        Character = {
+            HumanoidRootPart = { Position = { X = 0, Y = 0, Z = 0 } },
+        },
+    }
+
+    local closedVent = {
+        ClassName = "Part",
+        Name = "CrawlspaceVent_Closed",
+        Attributes = { CrawlspaceVent = true, IsOpen = false },
+        Position = { X = 4, Y = 0, Z = 0 },
+    }
+    local closedRes = HuntDirector.HandleVentCrawlRequest(player1, closedVent, true)
+    assertTrue(not closedRes.Allowed, "Rejects crawling into closed vent")
+    assertEqual(closedRes.ReasonCode, "VentClosed", "VentClosed reason")
+
+    local badPayload = HuntDirector.HandleVentCrawlRequest(player1, closedVent, "yes" :: any)
+    assertTrue(not badPayload.Allowed, "Rejects non-boolean isEntering payload")
+    assertEqual(badPayload.ReasonCode, "InvalidPayload", "InvalidPayload reason")
+
+    local openVent = {
+        ClassName = "Part",
+        Name = "CrawlspaceVent_Open",
+        Attributes = { CrawlspaceVent = true, IsOpen = true },
+        Position = { X = 4, Y = 0, Z = 0 },
+    }
+    local okRes = HuntDirector.HandleVentCrawlRequest(player1, openVent, true)
+    assertTrue(okRes.Allowed, "Allows crawling into open vent in range")
+    assertEqual(okRes.ReasonCode, "VentCrawlAllowed", "VentCrawlAllowed reason")
+
+    -- Cooldown enforced
+    now = 20.3
+    local cdRes = HuntDirector.HandleVentCrawlRequest(player1, openVent, true)
+    assertTrue(not cdRes.Allowed, "Enforces vent crawl cooldown")
+    assertEqual(cdRes.ReasonCode, "Cooldown", "Cooldown reason")
+
+    -- PlayerRemoving clears cooldown
+    playerRemovingSignal:Fire(player1)
+    local afterLeave = HuntDirector.HandleVentCrawlRequest(player1, openVent, true)
+    assertTrue(afterLeave.Allowed, "PlayerRemoving clears vent crawl cooldown")
+end)
+
 print(string.format("\nGameplayCore.spec.luau: %d/%d tests passed.", passedTests, totalTests))
 if #failures > 0 then
     error("Test failures:\n" .. table.concat(failures, "\n"))

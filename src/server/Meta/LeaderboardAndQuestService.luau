@@ -41,8 +41,8 @@ local LeaderboardAndQuestService = {}
 local MAX_RETRIES = 3
 local BASE_RETRY_DELAY = 0.5
 local RATE_LIMIT_SECONDS = 0.5
-local MIN_VALID_ESCAPE_SECONDS = 10
-local MAX_VALID_ESCAPE_SECONDS = 86400
+local MIN_VALID_ESCAPE_SECONDS = MetaConfig.MIN_VALID_ESCAPE_SECONDS
+local MAX_VALID_ESCAPE_SECONDS = MetaConfig.MAX_VALID_ESCAPE_SECONDS
 local META_REMOTES_FOLDER = "MetaRemotes"
 
 local escapesBoard: OrderedDataStore? = nil
@@ -437,6 +437,37 @@ function LeaderboardAndQuestService.RecordStatEvent(
 
     LeaderboardAndQuestService.IncrementQuestProgress(player, eventType, delta)
     evaluateBadges(player)
+end
+
+function LeaderboardAndQuestService.RecordDeath(player: Player)
+    local updated = PlayerDataService.MutateProfile(player, function(profile)
+        profile.Stats.TotalRuns += 1
+        profile.Stats.TotalDeaths += 1
+        return true
+    end)
+    if updated then
+        syncPlayerMeta(player)
+    end
+end
+
+function LeaderboardAndQuestService.GetPlayerEscapeRecord(player: Player): {
+    BestSpeedrunSeconds: number?,
+    TotalEscapes: number,
+    UsingMockBoards: boolean,
+}
+    local profile = PlayerDataService.GetProfile(player)
+    if not profile then
+        return {
+            BestSpeedrunSeconds = nil,
+            TotalEscapes = 0,
+            UsingMockBoards = useMockBoards,
+        }
+    end
+    return {
+        BestSpeedrunSeconds = profile.Stats.BestSpeedrunSeconds,
+        TotalEscapes = profile.Stats.TotalEscapes,
+        UsingMockBoards = useMockBoards,
+    }
 end
 
 function LeaderboardAndQuestService.GetTopLeaderboard(board: LeaderboardBoard, limit: number?): { LeaderboardEntry }

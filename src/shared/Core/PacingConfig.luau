@@ -38,6 +38,30 @@ export type VentKickRules = {
     AllowedNameSubstring: string,
 }
 
+export type VentCrawlRules = {
+    MaxEntryDistanceStuds: number,
+    CooldownSeconds: number,
+    NoiseDb: number,
+    MaxCrawlSpeedStudsPerSec: number,
+}
+
+export type DecoyRules = {
+    MaxDistanceStuds: number,
+    CooldownSeconds: number,
+    NoiseDb: number,
+}
+
+export type AggressionConfig = {
+    BaseStage1: number,
+    BaseStage2: number,
+    PerFuseBonus: number,
+    PerSealBonus: number,
+    PerCriticalNoiseBonus: number,
+    MaxLevel: number,
+    SpeedBonusMax: number,
+    HearingBonusMax: number,
+}
+
 export type DirectorSnapshot = {
     Stage: HuntStage,
     StageName: StageName,
@@ -52,6 +76,7 @@ export type DirectorSnapshot = {
     IsMainEscapeReady: boolean,
     ActiveNoiseDb: number,
     RecommendedMode: StalkerBehaviorMode,
+    AggressionLevel: number,
 }
 
 export type TargetEvaluation = {
@@ -68,6 +93,19 @@ export type VentKickValidationResult = {
     Allowed: boolean,
     ReasonCode: string,
     Position: NoiseTypes.Vec3Like?,
+}
+
+export type VentCrawlValidationResult = {
+    Allowed: boolean,
+    ReasonCode: string,
+    Position: NoiseTypes.Vec3Like?,
+}
+
+export type DecoyValidationResult = {
+    Allowed: boolean,
+    ReasonCode: string,
+    Position: NoiseTypes.Vec3Like?,
+    EffectiveDb: number?,
 }
 
 local PacingConfig = {}
@@ -104,6 +142,30 @@ PacingConfig.VENT_KICK = {
     RequiredTagOrAttribute = "CrawlspaceVent",
     AllowedNameSubstring = "vent",
 } :: VentKickRules
+
+PacingConfig.VENT_CRAWL = {
+    MaxEntryDistanceStuds = 12.0,
+    CooldownSeconds = 1.0,
+    NoiseDb = 34.0,
+    MaxCrawlSpeedStudsPerSec = 14.0,
+} :: VentCrawlRules
+
+PacingConfig.DECOY = {
+    MaxDistanceStuds = 28.0,
+    CooldownSeconds = 6.0,
+    NoiseDb = 72.0,
+} :: DecoyRules
+
+PacingConfig.AGGRESSION = {
+    BaseStage1 = 0.20,
+    BaseStage2 = 0.55,
+    PerFuseBonus = 0.12,
+    PerSealBonus = 0.08,
+    PerCriticalNoiseBonus = 0.10,
+    MaxLevel = 1.0,
+    SpeedBonusMax = 0.25,
+    HearingBonusMax = 0.30,
+} :: AggressionConfig
 
 function PacingConfig.GetStageRule(stage: HuntStage): StageRule
     if stage == 2 then
@@ -159,6 +221,35 @@ function PacingConfig.ClassifyNoiseBehavior(stage: HuntStage, effectiveDb: numbe
     end
 
     return "InvestigateNoise"
+end
+
+function PacingConfig.ComputeAggressionLevel(
+    stage: HuntStage,
+    fusesCompleted: number,
+    sealsCompleted: number,
+    criticalNoiseCount: number
+): number
+    local cfg = PacingConfig.AGGRESSION
+    local base = if stage >= 2 then cfg.BaseStage2 else cfg.BaseStage1
+    local fuses = if NoiseTypes.IsFiniteNumber(fusesCompleted) and fusesCompleted > 0 then fusesCompleted else 0
+    local seals = if NoiseTypes.IsFiniteNumber(sealsCompleted) and sealsCompleted > 0 then sealsCompleted else 0
+    local crits = if NoiseTypes.IsFiniteNumber(criticalNoiseCount) and criticalNoiseCount > 0 then criticalNoiseCount else 0
+
+    local raw = base
+        + (fuses * cfg.PerFuseBonus)
+        + (seals * cfg.PerSealBonus)
+        + (crits * cfg.PerCriticalNoiseBonus)
+
+    return math.clamp(raw, 0, cfg.MaxLevel)
+end
+
+function PacingConfig.GetAggressionMultipliers(aggressionLevel: number): (number, number)
+    local clamped = if NoiseTypes.IsFiniteNumber(aggressionLevel)
+        then math.clamp(aggressionLevel, 0, PacingConfig.AGGRESSION.MaxLevel)
+        else 0
+    local speedBonus = clamped * PacingConfig.AGGRESSION.SpeedBonusMax
+    local hearingBonus = clamped * PacingConfig.AGGRESSION.HearingBonusMax
+    return 1.0 + speedBonus, 1.0 + hearingBonus
 end
 
 return PacingConfig

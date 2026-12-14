@@ -166,6 +166,20 @@ function PlayerDataService.IsUsingMockStore(): boolean
     return useMockStore
 end
 
+function PlayerDataService.GetActiveProfileCount(): number
+    local count = 0
+    for _ in pairs(activeProfiles) do
+        count += 1
+    end
+    return count
+end
+
+function PlayerDataService.ClearMockStore()
+    if RunService:IsStudio() then
+        table.clear(mockMemoryStore)
+    end
+end
+
 function PlayerDataService.LoadProfile(player: Player): PlayerProfile?
     local userId = player.UserId
     if activeProfiles[userId] then

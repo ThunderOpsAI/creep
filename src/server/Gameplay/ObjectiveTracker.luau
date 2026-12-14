@@ -19,9 +19,13 @@ local CoreFolder: any = if SharedFolder ~= nil then SharedFolder:WaitForChild("C
 local NoiseTypes = if CoreFolder ~= nil
     then require(CoreFolder:WaitForChild("NoiseTypes"))
     else require("../../shared/Core/NoiseTypes")
+local PacingConfig = if CoreFolder ~= nil
+    then require(CoreFolder:WaitForChild("PacingConfig"))
+    else require("../../shared/Core/PacingConfig")
 
 export type ObjectiveTrackerOptions = {
     PlayersService: any?,
+    Clock: (() -> number)?,
 }
 
 local ObjectiveTracker = {}
@@ -35,6 +39,11 @@ local completedByUserId: { [number]: { string } } = {}
 local fusesCompleted = 0
 local sealsCompleted = 0
 local ritualsCompleted = 0
+local isFuseBoxOverloaded = false
+local lastFuseInstallTime = -math.huge
+local overloadCount = 0
+local lastResetAttemptByUserId: { [number]: number } = {}
+local clockFn: () -> number = os.clock
 local connections: { RBXScriptConnection } = {}
 
 local function disconnectAll()
@@ -90,6 +99,11 @@ function ObjectiveTracker.Init(playerCount: number, options: ObjectiveTrackerOpt
     fusesCompleted = 0
     sealsCompleted = 0
     ritualsCompleted = 0
+    isFuseBoxOverloaded = false
+    lastFuseInstallTime = -math.huge
+    overloadCount = 0
+    table.clear(lastResetAttemptByUserId)
+    clockFn = if options and options.Clock then options.Clock else os.clock
 
     local playersSvc = if options and options.PlayersService then options.PlayersService else Players
     if playersSvc and playersSvc.PlayerRemoving then
@@ -111,6 +125,11 @@ function ObjectiveTracker.Reset()
     fusesCompleted = 0
     sealsCompleted = 0
     ritualsCompleted = 0
+    isFuseBoxOverloaded = false
+    lastFuseInstallTime = -math.huge
+    overloadCount = 0
+    table.clear(lastResetAttemptByUserId)
+    clockFn = os.clock
     isInitialized = false
 end
 
@@ -118,6 +137,7 @@ function ObjectiveTracker.CleanupPlayer(player: any)
     local userId = extractUserId(player)
     if userId then
         completedByUserId[userId] = nil
+        lastResetAttemptByUserId[userId] = nil
     end
 end
 
@@ -151,6 +171,10 @@ function ObjectiveTracker.CompleteObjective(player: any, objectiveId: any): (boo
         return false, "FUSES_INCOMPLETE"
     end
 
+    if (node.Category == "Fuse" or id == "breaker_main") and isFuseBoxOverloaded then
+        return false, "FUSE_BOX_OVERLOADED"
+    end
+
     if id == "ritual_altar" and sealsCompleted < requirements.SealsRequired then
         return false, "SEALS_INCOMPLETE"
     end
@@ -166,6 +190,15 @@ function ObjectiveTracker.CompleteObjective(player: any, objectiveId: any): (boo
 
     if node.Category == "Fuse" then
         fusesCompleted += 1
+        local now = clockFn()
+        local overloadCfg = PacingConfig.FUSE_BOX_OVERLOAD
+        if currentPlayerCount >= overloadCfg.CoopMinPlayers then
+            if (now - lastFuseInstallTime) <= overloadCfg.RapidInstallWindowSeconds then
+                isFuseBoxOverloaded = true
+                overloadCount += 1
+            end
+        end
+        lastFuseInstallTime = now
     elseif node.Category == "Seal" then
         sealsCompleted += 1
     elseif node.Category == "Ritual" then
@@ -205,6 +238,36 @@ end
 
 function ObjectiveTracker.IsInitialized(): boolean
     return isInitialized
+end
+
+function ObjectiveTracker.IsFuseBoxOverloaded(): boolean
+    return isFuseBoxOverloaded
+end
+
+function ObjectiveTracker.GetOverloadCount(): number
+    return overloadCount
+end
+
+function ObjectiveTracker.ResetCircuitBreaker(player: any): (boolean, string)
+    local userId = extractUserId(player)
+    if not userId then
+        return false, "INVALID_PLAYER"
+    end
+
+    if not isFuseBoxOverloaded then
+        return false, "NOT_OVERLOADED"
+    end
+
+    local now = clockFn()
+    local lastAttempt = lastResetAttemptByUserId[userId]
+    if lastAttempt and (now - lastAttempt) < PacingConfig.FUSE_BOX_OVERLOAD.ResetCooldownSeconds then
+        return false, "COOLDOWN_ACTIVE"
+    end
+
+    lastResetAttemptByUserId[userId] = now
+    isFuseBoxOverloaded = false
+    lastFuseInstallTime = -math.huge
+    return true, "BREAKER_RESET"
 end
 
 return ObjectiveTracker

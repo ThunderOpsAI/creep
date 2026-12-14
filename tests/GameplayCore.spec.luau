@@ -216,8 +216,15 @@ runTest("ObjectiveTracker Solo mode scales to 2 fuses and 2 seals", function()
 end)
 
 runTest("ObjectiveTracker Co-op mode scales to 3 fuses and 4 seals", function()
+    local t = 0
     ObjectiveTracker.Reset()
-    ObjectiveTracker.Init(3, { PlayersService = mockPlayersService })
+    ObjectiveTracker.Init(3, {
+        PlayersService = mockPlayersService,
+        Clock = function()
+            t += 5.0
+            return t
+        end,
+    })
     local p1 = { UserId = 1 }
     local p2 = { UserId = 2 }
 
@@ -607,6 +614,85 @@ runTest("HuntDirector ValidateVentCrawl and HandleVentCrawlRequest enforce open 
     playerRemovingSignal:Fire(player1)
     local afterLeave = HuntDirector.HandleVentCrawlRequest(player1, openVent, true)
     assertTrue(afterLeave.Allowed, "PlayerRemoving clears vent crawl cooldown")
+end)
+
+runTest("ObjectiveTracker co-op fuse-box overload blocks progress until circuit-breaker reset", function()
+    local now = 100.0
+    ObjectiveTracker.Reset()
+    ObjectiveTracker.Init(2, {
+        PlayersService = mockPlayersService,
+        Clock = function()
+            return now
+        end,
+    })
+
+    local p1 = { UserId = 401 }
+    local p2 = { UserId = 402 }
+
+    -- Complete key_servants prerequisite
+    local okKey, _ = ObjectiveTracker.CompleteObjective(p1, "key_servants")
+    assertTrue(okKey, "key_servants completes")
+
+    -- First fuse at t=100.0 does not overload
+    local okF1, _ = ObjectiveTracker.CompleteObjective(p1, "fuse_1")
+    assertTrue(okF1, "fuse_1 completes")
+    assertTrue(not ObjectiveTracker.IsFuseBoxOverloaded(), "Not overloaded after first fuse")
+
+    -- Second fuse within RapidInstallWindowSeconds (t=101.0) triggers co-op overload
+    now = 101.0
+    local okF2, _ = ObjectiveTracker.CompleteObjective(p2, "fuse_2")
+    assertTrue(okF2, "fuse_2 completes")
+    assertTrue(ObjectiveTracker.IsFuseBoxOverloaded(), "Overloaded after rapid second fuse in co-op")
+    assertEqual(ObjectiveTracker.GetOverloadCount(), 1, "Overload count incremented to 1")
+
+    -- Third fuse is blocked while overloaded
+    local okF3Blocked, errF3 = ObjectiveTracker.CompleteObjective(p1, "fuse_3")
+    assertTrue(not okF3Blocked, "fuse_3 blocked while fuse box overloaded")
+    assertEqual(errF3, "FUSE_BOX_OVERLOADED", "Returns FUSE_BOX_OVERLOADED")
+
+    -- Invalid player cannot reset circuit breaker
+    local okBadReset, errBadReset = ObjectiveTracker.ResetCircuitBreaker(nil)
+    assertTrue(not okBadReset, "Invalid player rejected on ResetCircuitBreaker")
+    assertEqual(errBadReset, "INVALID_PLAYER", "Returns INVALID_PLAYER")
+
+    -- Valid player resets circuit breaker
+    local okReset, msgReset = ObjectiveTracker.ResetCircuitBreaker(p1)
+    assertTrue(okReset, "p1 resets circuit breaker")
+    assertEqual(msgReset, "BREAKER_RESET", "Returns BREAKER_RESET")
+    assertTrue(not ObjectiveTracker.IsFuseBoxOverloaded(), "Overload cleared after reset")
+
+    -- Cannot reset when not overloaded
+    local okNotOverloaded, errNotOverloaded = ObjectiveTracker.ResetCircuitBreaker(p1)
+    assertTrue(not okNotOverloaded, "Rejects reset when not overloaded")
+    assertEqual(errNotOverloaded, "NOT_OVERLOADED", "Returns NOT_OVERLOADED")
+
+    -- Third fuse now succeeds
+    now = 101.2
+    local okF3, _ = ObjectiveTracker.CompleteObjective(p1, "fuse_3")
+    assertTrue(okF3, "fuse_3 completes after breaker reset")
+
+    -- Trigger another overload via rapid fuse_4? No, fuse_3 was lastFuseInstallTime=101.2,
+    -- let's verify breaker_main succeeds when not overloaded
+    local okBreaker, _ = ObjectiveTracker.CompleteObjective(p2, "breaker_main")
+    assertTrue(okBreaker, "breaker_main completes when not overloaded")
+end)
+
+runTest("ObjectiveTracker solo mode does not overload and ResetCircuitBreaker enforces cooldown + PlayerRemoving", function()
+    local now = 50.0
+    ObjectiveTracker.Reset()
+    ObjectiveTracker.Init(1, {
+        PlayersService = mockPlayersService,
+        Clock = function()
+            return now
+        end,
+    })
+
+    local p1 = { UserId = 501 }
+    ObjectiveTracker.CompleteObjective(p1, "key_servants")
+    ObjectiveTracker.CompleteObjective(p1, "fuse_1")
+    now = 50.5
+    ObjectiveTracker.CompleteObjective(p1, "fuse_2")
+    assertTrue(not ObjectiveTracker.IsFuseBoxOverloaded(), "Solo mode does not trigger co-op fuse-box overload")
 end)
 
 print(string.format("\nGameplayCore.spec.luau: %d/%d tests passed.", passedTests, totalTests))

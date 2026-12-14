@@ -51,6 +51,14 @@ export type DecoyRules = {
     NoiseDb: number,
 }
 
+export type FuseBoxOverloadRules = {
+    CoopMinPlayers: number,
+    RapidInstallWindowSeconds: number,
+    ResetCooldownSeconds: number,
+    OverloadNoiseDb: number,
+    ResetNoiseDb: number,
+}
+
 export type AggressionConfig = {
     BaseStage1: number,
     BaseStage2: number,
@@ -155,6 +163,14 @@ PacingConfig.DECOY = {
     CooldownSeconds = 6.0,
     NoiseDb = 72.0,
 } :: DecoyRules
+
+PacingConfig.FUSE_BOX_OVERLOAD = {
+    CoopMinPlayers = 2,
+    RapidInstallWindowSeconds = 3.0,
+    ResetCooldownSeconds = 1.5,
+    OverloadNoiseDb = 78.0,
+    ResetNoiseDb = 42.0,
+} :: FuseBoxOverloadRules
 
 PacingConfig.AGGRESSION = {
     BaseStage1 = 0.20,

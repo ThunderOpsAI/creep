@@ -69,6 +69,18 @@ export type DustMotesPreset = {
     Speed: number,
 }
 
+export type HuntFXState = {
+    Intensity: number,
+    FlickerFrequency: number,
+    FlickerAmplitude: number,
+    SurgeChance: number,
+    SurgeBrightnessBoost: number,
+    SurgeExposureBoost: number,
+    DustRateMultiplier: number,
+    SparkRate: number,
+    SparkColor: Color3,
+}
+
 export type AtmospherePresetBundle = {
     Id: PresetId,
     Lighting: LightingPreset,
@@ -434,6 +446,21 @@ end
 function AtmospherePresets.Get(actOrStateName: string): AtmospherePresetBundle
     local resolvedId = AtmospherePresets.ResolveId(actOrStateName)
     return AtmospherePresets.Presets[resolvedId]
+end
+
+function AtmospherePresets.GetHuntFX(huntIntensity: number): HuntFXState
+    local intensity = math.clamp(huntIntensity, 0, 1)
+    return {
+        Intensity = intensity,
+        FlickerFrequency = 4.0 + intensity * 18.0,
+        FlickerAmplitude = 0.04 + intensity * 0.28,
+        SurgeChance = intensity * 0.14,
+        SurgeBrightnessBoost = 0.12 + intensity * 0.55,
+        SurgeExposureBoost = 0.08 + intensity * 0.35,
+        DustRateMultiplier = 1.0 + intensity * 1.6,
+        SparkRate = if intensity > 0.15 then math.floor(4 + intensity * 26) else 0,
+        SparkColor = Color3.fromRGB(255, math.floor(175 - intensity * 65), math.floor(95 - intensity * 55)),
+    }
 end
 
 return AtmospherePresets

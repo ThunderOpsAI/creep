@@ -27,13 +27,21 @@ type FlickerEntry = {
     Speed: number,
 }
 
+type FogEmitterEntry = {
+    Emitter: ParticleEmitter,
+    BaseRate: number,
+}
+
 local ROOT_FOLDER_NAME = "HorrorPropKit_Details"
 
 local isInitialized = false
 local rootFolder: Folder? = nil
 local flickerEntries: { FlickerEntry } = {}
+local fogEmitters: { FogEmitterEntry } = {}
+local sparkEmitters: { ParticleEmitter } = {}
 local connections: { RBXScriptConnection } = {}
 local flickerElapsed = 0
+local currentHuntIntensity = 0
 
 local function makePropPart(
     name: string,
@@ -96,6 +104,27 @@ local function createOilLantern(name: string, position: Vector3, parent: Instanc
         Speed = 6.5 + math.random() * 4.5,
     })
 
+    local sparks = Instance.new("ParticleEmitter")
+    sparks.Name = "LanternSparks"
+    sparks.Enabled = false
+    sparks.Rate = 0
+    sparks.Color = ColorSequence.new(Color3.fromRGB(255, 165, 85))
+    sparks.Size = NumberSequence.new({
+        NumberSequenceKeypoint.new(0, 0.06),
+        NumberSequenceKeypoint.new(1, 0.01),
+    })
+    sparks.Transparency = NumberSequence.new({
+        NumberSequenceKeypoint.new(0, 0.15),
+        NumberSequenceKeypoint.new(1, 1),
+    })
+    sparks.Lifetime = NumberRange.new(0.5, 1.2)
+    sparks.Speed = NumberRange.new(1.5, 4.0)
+    sparks.SpreadAngle = Vector2.new(45, 45)
+    sparks.EmissionDirection = Enum.NormalId.Top
+    sparks.LightEmission = 0.85
+    sparks.Parent = flame
+    table.insert(sparkEmitters, sparks)
+
     model.Parent = parent
     return model
 end
@@ -156,6 +185,11 @@ local function createVolumetricFogEmitter(name: string, position: Vector3, size:
     mist.LightInfluence = 0.9
     mist.LockedToPart = false
     mist.Parent = emitterPart
+
+    table.insert(fogEmitters, {
+        Emitter = mist,
+        BaseRate = rate,
+    })
 end
 
 local function createHangingChainWithCandle(name: string, ceilingPos: Vector3, dropLength: number, includeCandle: boolean, parent: Instance)
@@ -287,6 +321,8 @@ function HorrorPropKit.DecorateWorkspace()
         existing:Destroy()
     end
     table.clear(flickerEntries)
+    table.clear(fogEmitters)
+    table.clear(sparkEmitters)
 
     local folder = Instance.new("Folder")
     folder.Name = ROOT_FOLDER_NAME
@@ -299,6 +335,25 @@ function HorrorPropKit.DecorateWorkspace()
     decorateAct3(folder)
 end
 
+function HorrorPropKit.SetHuntIntensity(intensity: number)
+    currentHuntIntensity = math.clamp(intensity, 0, 1)
+
+    for _, fogEntry in ipairs(fogEmitters) do
+        if fogEntry.Emitter.Parent then
+            fogEntry.Emitter.Rate = fogEntry.BaseRate * (1 + currentHuntIntensity * 1.5)
+        end
+    end
+
+    local sparksEnabled = currentHuntIntensity >= 0.25
+    local sparkRate = if sparksEnabled then math.floor(6 + currentHuntIntensity * 24) else 0
+    for _, sparks in ipairs(sparkEmitters) do
+        if sparks.Parent then
+            sparks.Enabled = sparksEnabled
+            sparks.Rate = sparkRate
+        end
+    end
+end
+
 function HorrorPropKit.Init()
     if isInitialized then
         return
@@ -306,14 +361,20 @@ function HorrorPropKit.Init()
     isInitialized = true
 
     local heartbeatConn = RunService.Heartbeat:Connect(function(dt: number)
-        flickerElapsed += dt
+        local speedScale = 1 + currentHuntIntensity * 2.2
+        flickerElapsed += dt * speedScale
+        local ampScale = 1 + currentHuntIntensity * 1.8
+        local surgePulse = if currentHuntIntensity > 0.2 and math.sin(flickerElapsed * 3.7) > 0.92
+            then currentHuntIntensity * 0.65
+            else 0
+
         for _, entry in ipairs(flickerEntries) do
             if entry.Light.Parent and entry.FlamePart.Parent then
-                local wave = math.sin(flickerElapsed * entry.Speed + entry.Phase) * 0.14
-                local micro = math.sin(flickerElapsed * (entry.Speed * 2.3) + entry.Phase) * 0.06
-                local factor = math.clamp(1.0 + wave + micro, 0.72, 1.25)
+                local wave = math.sin(flickerElapsed * entry.Speed + entry.Phase) * 0.14 * ampScale
+                local micro = math.sin(flickerElapsed * (entry.Speed * 2.3) + entry.Phase) * 0.06 * ampScale
+                local factor = math.clamp(1.0 + wave + micro + surgePulse, 0.25, 1.85)
                 entry.Light.Brightness = entry.BaseBrightness * factor
-                entry.Light.Range = entry.BaseRange * (0.94 + 0.06 * factor)
+                entry.Light.Range = entry.BaseRange * (0.9 + 0.1 * factor)
             end
         end
     end)
@@ -329,6 +390,7 @@ end
 
 function HorrorPropKit.Destroy()
     isInitialized = false
+    currentHuntIntensity = 0
     for _, conn in ipairs(connections) do
         if conn.Connected then
             conn:Disconnect()
@@ -336,6 +398,8 @@ function HorrorPropKit.Destroy()
     end
     table.clear(connections)
     table.clear(flickerEntries)
+    table.clear(fogEmitters)
+    table.clear(sparkEmitters)
 
     if rootFolder then
         rootFolder:Destroy()

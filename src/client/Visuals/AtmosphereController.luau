@@ -29,6 +29,11 @@ local isInitialized = false
 local currentActName: string = "Lobby"
 local currentSanityRatio: number = 1.0
 local currentChaseAlpha: number = 0.0
+local currentHuntIntensity: number = 0.0
+local huntElapsed: number = 0.0
+local surgeTimeRemaining: number = 0.0
+local baseBrightnessTarget: number = 1.0
+local baseExposureTarget: number = 0.0
 
 local atmosphereInstance: Atmosphere? = nil
 local colorCorrectionInstance: ColorCorrectionEffect? = nil
@@ -38,6 +43,7 @@ local vignetteGui: ScreenGui? = nil
 local vignetteFrames: { Frame } = {}
 local dustAnchorPart: Part? = nil
 local dustEmitter: ParticleEmitter? = nil
+local sparkEmitter: ParticleEmitter? = nil
 
 local activeTweens: { Tween } = {}
 local connections: { RBXScriptConnection } = {}
@@ -227,8 +233,33 @@ local function ensureDustMotes()
     emitter.LockedToPart = false
     emitter.Parent = anchor
 
+    local sparks = Instance.new("ParticleEmitter")
+    sparks.Name = "HuntSparks"
+    sparks.Enabled = false
+    sparks.Rate = 0
+    sparks.Color = ColorSequence.new(Color3.fromRGB(255, 160, 80))
+    sparks.Size = NumberSequence.new({
+        NumberSequenceKeypoint.new(0, 0.08),
+        NumberSequenceKeypoint.new(0.5, 0.14),
+        NumberSequenceKeypoint.new(1, 0.02),
+    })
+    sparks.Transparency = NumberSequence.new({
+        NumberSequenceKeypoint.new(0, 0.2),
+        NumberSequenceKeypoint.new(0.7, 0.45),
+        NumberSequenceKeypoint.new(1, 1),
+    })
+    sparks.Lifetime = NumberRange.new(0.8, 1.8)
+    sparks.Speed = NumberRange.new(2.5, 6.5)
+    sparks.SpreadAngle = Vector2.new(180, 180)
+    sparks.Acceleration = Vector3.new(0, 3.2, 0)
+    sparks.LightEmission = 0.85
+    sparks.LightInfluence = 0.15
+    sparks.LockedToPart = false
+    sparks.Parent = anchor
+
     dustAnchorPart = anchor
     dustEmitter = emitter
+    sparkEmitter = sparks
 end
 
 local function applyCompositeVisuals(tweenInfo: TweenInfo)
@@ -354,10 +385,52 @@ function AtmosphereController.Init()
     ensureVignetteGui()
     ensureDustMotes()
 
-    local renderConn = RunService.RenderStepped:Connect(function()
+    local renderConn = RunService.RenderStepped:Connect(function(dt: number)
         local camera = Workspace.CurrentCamera
         if camera and dustAnchorPart then
             dustAnchorPart.CFrame = camera.CFrame * CFrame.new(0, 0, -10)
+        end
+
+        if currentHuntIntensity > 0.05 then
+            huntElapsed += dt
+            local fx = AtmospherePresets.GetHuntFX(currentHuntIntensity)
+
+            if surgeTimeRemaining > 0 then
+                surgeTimeRemaining = math.max(0, surgeTimeRemaining - dt)
+            elseif math.random() < fx.SurgeChance * dt * 6.0 then
+                surgeTimeRemaining = 0.08 + math.random() * 0.14
+            end
+
+            local wave = math.sin(huntElapsed * fx.FlickerFrequency) * fx.FlickerAmplitude
+            local jitter = (math.random() - 0.5) * fx.FlickerAmplitude * 0.6
+            local surgeBoost = if surgeTimeRemaining > 0 then fx.SurgeBrightnessBoost else 0
+            local surgeExposure = if surgeTimeRemaining > 0 then fx.SurgeExposureBoost else 0
+
+            local basePreset = AtmospherePresets.Get(currentActName)
+            local chasePreset = AtmospherePresets.Presets.Chase
+            local alpha = math.clamp(currentChaseAlpha, 0, 1)
+            local targetBrightness = lerpNumber(basePreset.Lighting.Brightness, chasePreset.Lighting.Brightness, alpha)
+            local targetExposure = lerpNumber(basePreset.Lighting.ExposureCompensation, chasePreset.Lighting.ExposureCompensation, alpha)
+
+            Lighting.Brightness = math.max(0.02, targetBrightness + wave + jitter + surgeBoost)
+            Lighting.ExposureCompensation = targetExposure + (wave * 0.5) + surgeExposure
+
+            if dustEmitter then
+                local baseDustRate = lerpNumber(basePreset.DustMotes.Rate, chasePreset.DustMotes.Rate, alpha)
+                dustEmitter.Rate = baseDustRate * fx.DustRateMultiplier
+            end
+
+            if sparkEmitter then
+                sparkEmitter.Enabled = fx.SparkRate > 0
+                sparkEmitter.Rate = fx.SparkRate
+                sparkEmitter.Color = ColorSequence.new(fx.SparkColor)
+            end
+        else
+            surgeTimeRemaining = 0
+            if sparkEmitter and sparkEmitter.Enabled then
+                sparkEmitter.Enabled = false
+                sparkEmitter.Rate = 0
+            end
         end
     end)
     table.insert(connections, renderConn)
@@ -398,6 +471,7 @@ end
 
 function AtmosphereController.SetChaseIntensity(alpha: number)
     currentChaseAlpha = math.clamp(alpha, 0, 1)
+    currentHuntIntensity = math.max(currentHuntIntensity, currentChaseAlpha)
     if not isInitialized then
         return
     end
@@ -407,8 +481,22 @@ function AtmosphereController.SetChaseIntensity(alpha: number)
     applyCompositeVisuals(CHASE_TRANSITION_INFO)
 end
 
+function AtmosphereController.SetHuntIntensity(intensity: number)
+    currentHuntIntensity = math.clamp(intensity, 0, 1)
+    if not isInitialized then
+        return
+    end
+
+    ensureDustMotes()
+    if currentHuntIntensity <= 0.05 then
+        applyCompositeVisuals(CHASE_TRANSITION_INFO)
+    end
+end
+
 function AtmosphereController.Destroy()
     isInitialized = false
+    currentHuntIntensity = 0.0
+    surgeTimeRemaining = 0.0
     cancelActiveTweens()
 
     for _, conn in ipairs(connections) do
@@ -422,6 +510,7 @@ function AtmosphereController.Destroy()
         dustAnchorPart:Destroy()
         dustAnchorPart = nil
         dustEmitter = nil
+        sparkEmitter = nil
     end
 
     if vignetteGui then

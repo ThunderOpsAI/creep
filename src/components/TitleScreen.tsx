@@ -66,7 +66,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
       {/* Top Bar: Single-Row 3-Zone Contract */}
       <header className="relative z-10 flex items-center justify-between gap-8 border-b border-stone-800/70 pb-4">
         <span className="font-gothic text-lg font-bold tracking-[0.2em] text-stone-100 whitespace-nowrap shrink-0">
-          CRAWLSPACE
+          CREEP
         </span>
 
         <div className="hidden md:flex items-center gap-3 text-xs text-stone-400 font-prose whitespace-nowrap">
@@ -95,7 +95,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
           </p>
 
           <h1 className="font-gothic text-5xl sm:text-6xl xl:text-7xl font-black tracking-[0.14em] text-stone-100 leading-none drop-shadow-[0_10px_28px_rgba(0,0,0,0.95)] bg-gradient-to-b from-stone-100 via-stone-200 to-red-200/80 bg-clip-text text-transparent">
-            CRAWLSPACE
+            CREEP
           </h1>
 
           <p className="mt-4 text-base sm:text-lg text-stone-300/95 font-prose leading-relaxed max-w-2xl">
@@ -106,7 +106,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 mt-4 text-xs text-stone-400 font-prose">
             <span>Acoustic Stalker AI</span>
             <span aria-hidden="true">·</span>
-            <span>Between-the-Wall Crawlspaces</span>
+            <span>Between-the-Wall Creeps</span>
             <span aria-hidden="true">·</span>
             <span>Slide-Under &amp; Squeeze Hiding</span>
             <span aria-hidden="true">·</span>

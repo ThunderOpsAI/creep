@@ -1,7 +1,7 @@
 /**
  * AcousticEngine.ts
  * Upgrades #41–#50:
- * - #41 Zone-based procedural convolution reverb (crawlspace, estate, crypt, mine)
+ * - #41 Zone-based procedural convolution reverb (creep, estate, crypt, mine)
  * - #42 Floor-to-floor acoustic low-pass occlusion + overhead ceiling creak synthesis
  * - #43 Surface-specific footstep synthesis (wood, carpet, stone, puddle, gravel)
  * - #44 Dedicated 3D HRTF PannerNode pool for spatialized one-shots
@@ -15,7 +15,7 @@
 import type { SoundCaptionItem } from '../systems/GameState';
 import type { StalkerBehaviorState } from '../systems/StalkerStateMachine';
 
-export type AcousticZone = 'crawlspace' | 'estate' | 'crypt' | 'mine';
+export type AcousticZone = 'creep' | 'estate' | 'crypt' | 'mine';
 export type FootstepSurface = 'wood' | 'carpet' | 'stone' | 'puddle' | 'gravel';
 export type DoorMaterialKind = 'oak' | 'metal' | 'hatch' | 'drawer';
 
@@ -238,7 +238,7 @@ export class AcousticEngine {
     if (!this.ctx || !this.convolver || !this.wetGain) return;
 
     const presets: Record<AcousticZone, { dur: number; decay: number; wet: number }> = {
-      crawlspace: { dur: 0.35, decay: 4.5, wet: 0.14 },
+      creep: { dur: 0.35, decay: 4.5, wet: 0.14 },
       estate: { dur: 1.25, decay: 2.6, wet: 0.22 },
       crypt: { dur: 2.6, decay: 1.7, wet: 0.38 },
       mine: { dur: 3.1, decay: 1.5, wet: 0.42 },

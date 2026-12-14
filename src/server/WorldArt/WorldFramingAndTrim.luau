@@ -2,7 +2,7 @@
 --[[
     WorldFramingAndTrim.luau
     Server procedural world framing, architectural trim, ceiling beams, focal landmarks,
-    and TweenService atmospheric motion for CRAWLSPACE: Appalachian Gothic Horror.
+    and TweenService atmospheric motion for CREEP: Appalachian Gothic Horror.
     Architecture: Rojo Server Module (ServerScriptService.Server.WorldArt.WorldFramingAndTrim)
 
     Fixes unframed baseplate & boxy room shells without blocking spawns, doors, or AI paths:

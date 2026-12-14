@@ -5,7 +5,7 @@
  * - #62 Acoustic Mimicry Decoys (low-sanity radio static / muffled door knocks)
  * - #67 Mannequin Micro-Poses & Head-Turn Telegraph
  * - #69 Multi-Stalker / Doppelganger Nightmare Mutator (silent cross-floor phantom)
- * - #70 Adaptive Learning Between Acts (records hiding/sprinting/crawlspace dominance)
+ * - #70 Adaptive Learning Between Acts (records hiding/sprinting/creep dominance)
  * - #90 Weather Escalation Across Act I (drizzle -> gale/hail per installed fuse)
  * - #113 Run Timeline & Heatmap Replay Recorder
  */
@@ -27,7 +27,7 @@ export interface AdaptiveHabitCounter {
   dominantHabit: PlayerHabitType;
   hidingCheckBoost: number;
   chaseSpeedBoost: number;
-  crawlspaceAmbushBoost: number;
+  creepAmbushBoost: number;
   counterDescription: string;
 }
 
@@ -79,12 +79,12 @@ export class Phase12DirectorAndHabits {
   }
 
   // #70 Track player escape habits during Act I
-  public recordHabitTick(dt: number, isHiding: boolean, isSprinting: boolean, inCrawlspace: boolean): void {
+  public recordHabitTick(dt: number, isHiding: boolean, isSprinting: boolean, inCreep: boolean): void {
     this.runElapsed += dt;
     this.totalTrackedSeconds += dt;
     if (isHiding) this.hideSeconds += dt;
     if (isSprinting) this.sprintSeconds += dt;
-    if (inCrawlspace) this.crawlSeconds += dt;
+    if (inCreep) this.crawlSeconds += dt;
   }
 
   public getAdaptiveCounter(): AdaptiveHabitCounter {
@@ -98,7 +98,7 @@ export class Phase12DirectorAndHabits {
         dominantHabit: 'hider',
         hidingCheckBoost: 1.35,
         chaseSpeedBoost: 1.0,
-        crawlspaceAmbushBoost: 1.05,
+        creepAmbushBoost: 1.05,
         counterDescription: 'Stalker learned your locker habits and inspects hiding furniture sooner.',
       };
     }
@@ -107,7 +107,7 @@ export class Phase12DirectorAndHabits {
         dominantHabit: 'sprinter',
         hidingCheckBoost: 1.0,
         chaseSpeedBoost: 1.12,
-        crawlspaceAmbushBoost: 1.0,
+        creepAmbushBoost: 1.0,
         counterDescription: 'Stalker anticipates sprint routes and closes hallway gaps faster.',
       };
     }
@@ -116,15 +116,15 @@ export class Phase12DirectorAndHabits {
         dominantHabit: 'crawler',
         hidingCheckBoost: 1.05,
         chaseSpeedBoost: 1.0,
-        crawlspaceAmbushBoost: 1.4,
-        counterDescription: 'Stalker listens aggressively at low vents and crawlspace entries.',
+        creepAmbushBoost: 1.4,
+        counterDescription: 'Stalker listens aggressively at low vents and creep entries.',
       };
     }
     return {
       dominantHabit: 'balanced',
       hidingCheckBoost: 1.0,
       chaseSpeedBoost: 1.0,
-      crawlspaceAmbushBoost: 1.0,
+      creepAmbushBoost: 1.0,
       counterDescription: 'No single escape habit dominates yet.',
     };
   }

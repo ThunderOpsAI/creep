@@ -15,7 +15,7 @@ What is the exact room-by-room layout across all 5 levels (**Basement + Ground F
 ## Resolution
 
 - **Asymmetric 5-Floor Manor (31 rooms total)**:
-  - **Basement (B1 — 7 rooms, wide)**: Root Cellar, Coal & Boiler Room, Sub-Floor Crawlspace, Wine & Canning Vault, Butcher's Cold Storage, Cistern & Pump Room, Padlocked Crypt Threshold (Act II exit).
+  - **Basement (B1 — 7 rooms, wide)**: Root Cellar, Coal & Boiler Room, Sub-Floor Creep, Wine & Canning Vault, Butcher's Cold Storage, Cistern & Pump Room, Padlocked Crypt Threshold (Act II exit).
   - **Ground Floor (GF — 8 rooms, wide)**: Entrance Porch & Foyer (Spawn), Grand Hall & Staircase, Overgrown Dining Parlor, Butcher's Kitchen, Pantry & Cellar Landing, Servants' Quarters & Back Stairs, Drawing Room / Conservatory, Mudroom & Back Veranda.
   - **Floor 1 (F1 — 6 rooms, medium)**: F1 Gallery Landing, Master Study, Library & Archive, East Hallway & Back Stairs, Guest Bedroom, Sitting Room / Parlor.
   - **Floor 2 (F2 — 6 rooms, medium)**: F2 Upper Landing, Master Bedroom, Nursery, Linen & Sewing Room, East Service Landing, Trophy & Portrait Hall.

@@ -13,7 +13,7 @@
  * - #84 Environmental Polaroid Clue Photos
  * - #85 Interactive Basement Sump Pump (drains flooded corridors)
  * - #86 Safe House 3D Trophy & Evidence Corkboard
- * - #87 Secret F3 Attic Crawlspace Stash Room
+ * - #87 Secret F3 Attic Creep Stash Room
  * - #88 Interactive Pushable Coal Carts on Act III Mine Tracks
  * - #89 Destructible Clutter Props (Chairs/Crates/Cans) with Clatter Physics
  * - #96 Locked Medicine Cabinets (triggers LockpickModal minigame)
@@ -177,13 +177,13 @@ export class Phase12WorldSystems {
         'clue_photo_attic',
         new THREE.Vector3(-3.5, ESTATE_FLOOR_Y.F2 + 1.55, -11.5),
         'Polaroid Clue: F3 Rafter Stash',
-        'A flash photo of the Attic Crawlspace beams: "Crawl behind the east rafters on F3 for spare bulbs and Tape #4."'
+        'A flash photo of the Attic Creep beams: "Crawl behind the east rafters on F3 for spare bulbs and Tape #4."'
       );
 
       // #85 Interactive Basement Sump Pump (B1)
       this.buildSumpPump(root, interactiveObjects, new THREE.Vector3(-9.5, ESTATE_FLOOR_Y.B1 + 0.85, -12.5));
 
-      // #87 Secret F3 Attic Crawlspace Stash Room Supplies
+      // #87 Secret F3 Attic Creep Stash Room Supplies
       this.buildAtticStashSupplies(root, interactiveObjects);
 
       // #96 Locked Medicine Cabinet (F1 Bathroom / Utility)
@@ -637,7 +637,7 @@ export class Phase12WorldSystems {
     });
   }
 
-  // #87 Secret F3 Attic Crawlspace Stash Room Supplies
+  // #87 Secret F3 Attic Creep Stash Room Supplies
   private buildAtticStashSupplies(root: THREE.Group, interactives: InteractiveObject[]): void {
     const stashPos = new THREE.Vector3(10.5, ESTATE_FLOOR_Y.F3 + 0.5, -14.5);
     const crate = new THREE.Mesh(

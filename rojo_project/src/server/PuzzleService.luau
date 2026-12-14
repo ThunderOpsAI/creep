@@ -26,7 +26,7 @@ local PuzzleService = {}
 function PuzzleService.Init()
     local interactEvent = Net.ServerGetEvent("InteractRequest")
     local submitCodeEvent = Net.ServerGetEvent("SubmitPadlockCode")
-    local ventKickEvent = Net.ServerGetEvent("CrawlspaceVentKick")
+    local ventKickEvent = Net.ServerGetEvent("CreepVentKick")
 
     interactEvent.OnServerEvent:Connect(function(player, payload)
         PuzzleService.HandleInteraction(player, payload)
@@ -45,7 +45,7 @@ function PuzzleService.Init()
             end
             local pos = if ventTarget:IsA("BasePart") then ventTarget.Position else ventTarget:GetPivot().Position
             StalkerAI.OnNoiseDetected(pos, 32, player, "VentKick")
-            print(string.format("[PuzzleService] %s KICKED open crawl space vent grate at %s", player.Name, tostring(pos)))
+            print(string.format("[PuzzleService] %s KICKED open creep vent grate at %s", player.Name, tostring(pos)))
         end
     end)
 
@@ -185,7 +185,7 @@ function PuzzleService.HandleInteraction(player: Player, payload: Types.Interact
             end
         end
 
-    -- Crawlspace Vent Grate quiet unlatch (#4)
+    -- Creep Vent Grate quiet unlatch (#4)
     elseif payload.InteractionType == "VentGrate" then
         local isOpen = not (target:GetAttribute("IsOpen") == true)
         target:SetAttribute("IsOpen", isOpen)
@@ -212,7 +212,7 @@ function PuzzleService.HandleInteraction(player: Player, payload: Types.Interact
     elseif payload.InteractionType == "DropChute" then
         if player.Character and player.Character:FindFirstChild("HumanoidRootPart") then
             local hrp = player.Character.HumanoidRootPart :: BasePart
-            -- Teleport down to subfloor crawlspace trench
+            -- Teleport down to subfloor creep trench
             hrp.CFrame = CFrame.new(hrp.Position.X, -0.6, hrp.Position.Z)
             print(string.format("[PuzzleService] %s slid down drop chute to sub-floor trench!", player.Name))
         end
@@ -319,7 +319,7 @@ function PuzzleService.HandleInteraction(player: Player, payload: Types.Interact
 
     -- VHS Tape Deck (#45)
     elseif payload.InteractionType == "VHSTapeDeck" then
-        local transcript = "1974 ARCHIVE TAPE #04 - BLACKWOOD ESTATE\n\n[STATIC] ...the thing in the crawlspace listens for running feet. Cut the boiler steam, restore the breaker fuses, and read the Bible digits. If the pale wraith appears, blind it with your beam or camera flash [Q]."
+        local transcript = "1974 ARCHIVE TAPE #04 - BLACKWOOD ESTATE\n\n[STATIC] ...the thing in the creep listens for running feet. Cut the boiler steam, restore the breaker fuses, and read the Bible digits. If the pale wraith appears, blind it with your beam or camera flash [Q]."
         Net.FireClient(player, "ShowLoreNote", transcript)
         print(string.format("[PuzzleService] %s loaded recovered 1974 audio log tape", player.Name))
 

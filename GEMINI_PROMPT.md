@@ -1,4 +1,4 @@
-# Prompt for Gemini: Improve Crawl Space and Finish Chapters 1 and 2
+# Prompt for Gemini: Improve Creep and Finish Chapters 1 and 2
 
 ## Context
 This repo is a horror game with two implementations:

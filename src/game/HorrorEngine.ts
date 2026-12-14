@@ -5,7 +5,7 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { SoundSynthesizer } from './audio/SoundSynthesizer';
-import { LevelBuilder, InteractiveObject, HazardZone, CrawlspaceZone } from './world/LevelBuilder';
+import { LevelBuilder, InteractiveObject, HazardZone, CreepZone } from './world/LevelBuilder';
 import { StalkerEntity } from './entities/StalkerEntity';
 import { GhostHallucinationManager } from './entities/GhostEntity';
 import { GameStats, HideStyle, INITIAL_GAME_STATE, LevelAct } from './systems/GameState';
@@ -389,7 +389,7 @@ export class HorrorEngine {
   private hazardZones: HazardZone[] = [];
   private wallColliders: THREE.Box3[] = [];
   private doorColliders: Map<string, THREE.Box3> = new Map();
-  private crawlspaceZones: CrawlspaceZone[] = [];
+  private creepZones: CreepZone[] = [];
   private subFloorDustEmitter?: THREE.Points;
   private mannequinMeshes: THREE.Mesh[] = [];
   private secretPassageGroup?: THREE.Group;
@@ -643,7 +643,7 @@ export class HorrorEngine {
     this.collisionSystem.setStairRamps(built.stairRamps || []);
     this.doorColliders = built.doorColliders;
     this.porchLantern = built.porchLantern;
-    this.crawlspaceZones = built.crawlspaceZones;
+    this.creepZones = built.creepZones;
     this.subFloorDustEmitter = built.subFloorDustEmitter;
     this.mannequinMeshes = built.mannequinMeshes || [];
     this.secretPassageGroup = built.secretPassageGroup;
@@ -738,8 +738,8 @@ export class HorrorEngine {
 
       // Key [C] or [ControlLeft] - Toggle Crouch (#3 forced ceiling lock)
       if (e.code === 'KeyC' || e.code === 'ControlLeft') {
-        if (this.isCrouching && this.stats.inCrawlspace && this.stats.ceilingHeight < 1.4) {
-          // Blocked from uncrouching while under low crawlspace ceiling!
+        if (this.isCrouching && this.stats.inCreep && this.stats.ceilingHeight < 1.4) {
+          // Blocked from uncrouching while under low creep ceiling!
           this.soundSynth.playWoodCreak();
         } else {
           this.isCrouching = !this.isCrouching;
@@ -748,9 +748,9 @@ export class HorrorEngine {
         }
       }
 
-      // Shift - Sprint (Blocked inside crawlspaces)
+      // Shift - Sprint (Blocked inside creeps)
       if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') {
-        if (!this.stats.inCrawlspace) {
+        if (!this.stats.inCreep) {
           this.isSprinting = true;
           this.isCrouching = false;
           this.stats.isCrouched = false;
@@ -1128,7 +1128,7 @@ export class HorrorEngine {
   }
 
   private computeTargetCamY(): number {
-    if (this.stats.inCrawlspace) {
+    if (this.stats.inCreep) {
       return this.camera.position.y < -6.0 ? -11.15 : (this.camera.position.y < -0.2 ? -0.9 : 1.05);
     }
     const eyeHeight = this.isCrouching ? 1.05 : 1.7;
@@ -1325,7 +1325,7 @@ export class HorrorEngine {
       }
       this.scene.remove(obj.mesh);
       this.interactiveObjects = this.interactiveObjects.filter((o) => o.id !== obj.id);
-      this.stats.runStats.crawlspaceEscapes++;
+      this.stats.runStats.creepEscapes++;
       this.notifyState();
     } else if (obj.type === 'SteamValve') {
       // Feature #8: Boiler steam valve
@@ -1342,10 +1342,10 @@ export class HorrorEngine {
       this.camera.position.copy(target);
       this.isCrouching = true;
       this.stats.isCrouched = true;
-      this.stats.inCrawlspace = true;
+      this.stats.inCreep = true;
       this.stats.ceilingHeight = 0.05;
       this.soundSynth.playWoodCreak();
-      this.stats.runStats.crawlspaceEscapes++;
+      this.stats.runStats.creepEscapes++;
       this.notifyState();
     } else if (obj.type === 'Dumbwaiter') {
       // Feature #16: Dumbwaiter shaft traversal
@@ -1957,7 +1957,7 @@ export class HorrorEngine {
     this.stats.isHiding = false;
     this.stats.isCrouched = false;
     this.stats.isWounded = false;
-    this.stats.inCrawlspace = false;
+    this.stats.inCreep = false;
     this.stats.rageTier = 0;
     this.stats.sanityGlitchIntensity = 0;
     this.stats.stalkerProximity = 0;
@@ -2077,7 +2077,7 @@ export class HorrorEngine {
     // #70 Apply Adaptive Habit Counter learned from Act I
     const counter = this.phase12Director.getAdaptiveCounter();
     this.stats.dominantHabit = counter.dominantHabit;
-    this.stalker.setAdaptiveHabitCounters(counter.hidingCheckBoost, counter.crawlspaceAmbushBoost);
+    this.stalker.setAdaptiveHabitCounters(counter.hidingCheckBoost, counter.creepAmbushBoost);
     this.addJournalEntry('clue', `Adaptive Stalker Report (${counter.dominantHabit.toUpperCase()})`, counter.counterDescription);
     this.stalker.setWaypoints([
       new THREE.Vector3(0, -5.0, -45),
@@ -2535,12 +2535,12 @@ export class HorrorEngine {
     }
 
     // 3. Player Movement & Physics (when not hiding)
-    // Check crawlspace zone bounds & forced crouch (#1, #2, #3)
+    // Check creep zone bounds & forced crouch (#1, #2, #3)
     let inAnyCrawl = false;
-    for (const zone of this.crawlspaceZones) {
+    for (const zone of this.creepZones) {
       if (zone.box.containsPoint(this.camera.position)) {
         inAnyCrawl = true;
-        this.stats.inCrawlspace = true;
+        this.stats.inCreep = true;
         this.stats.ceilingHeight = zone.ceilingY;
         if (zone.ceilingY < 1.4) {
           this.isCrouching = true;
@@ -2558,7 +2558,7 @@ export class HorrorEngine {
       }
     }
     if (!inAnyCrawl) {
-      this.stats.inCrawlspace = false;
+      this.stats.inCreep = false;
       this.stats.ceilingHeight = 3.5;
     }
 
@@ -2576,7 +2576,7 @@ export class HorrorEngine {
       let speed = this.isCrouching ? 1.8 : 3.6;
 
       // Perk: Tunnel Rat (+30% crouch & crawl speed) (#46)
-      if (this.stats.equippedPerk === 'TunnelRat' && (this.isCrouching || this.stats.inCrawlspace)) {
+      if (this.stats.equippedPerk === 'TunnelRat' && (this.isCrouching || this.stats.inCreep)) {
         speed *= 1.3;
       }
 
@@ -2603,7 +2603,7 @@ export class HorrorEngine {
           exhaustionTimer: 0,
           collision: this.collisionSystem,
         });
-        if (this.isSprinting && !this.isCrouching && !this.stats.inCrawlspace && this.stats.stamina > 10) {
+        if (this.isSprinting && !this.isCrouching && !this.stats.inCreep && this.stats.stamina > 10) {
           speed = GameConfig.PLAYER.SPRINT_WALK_SPEED;
           this.stats.stamina = sysUpdate.stamina;
           this.emitNoise(this.camera.position, GameConfig.NOISE.SPRINT_RADIUS + 8, 92);
@@ -2742,7 +2742,7 @@ export class HorrorEngine {
     }
 
     // Sub-Floor Creak & Muffled Audio (#9) & Dust (#2)
-    if (this.stats.inCrawlspace && this.camera.position.y < -0.2) {
+    if (this.stats.inCreep && this.camera.position.y < -0.2) {
       const stalkerDist = this.camera.position.distanceTo(this.stalker.group.position);
       if (stalkerDist < 10.0) {
         this.woodCreakTimer -= dt;
@@ -2754,7 +2754,7 @@ export class HorrorEngine {
     }
 
     // Hold-Your-Breath Mechanic (#31)
-    if (this.keys['Space'] && (this.stats.isHiding || this.stats.inCrawlspace)) {
+    if (this.keys['Space'] && (this.stats.isHiding || this.stats.inCreep)) {
       this.stats.isHoldingBreath = true;
       this.stats.oxygen = Math.max(0, this.stats.oxygen - 18 * dt);
       if (this.stats.oxygen <= 0) {
@@ -3219,9 +3219,9 @@ export class HorrorEngine {
         }
       }
 
-      // Crawlspace Rage Tier 2+ Ambush (#3)
-      if (this.stats.inCrawlspace && this.stats.rageTier >= 2) {
-        this.stalker.triggerCrawlspaceAmbush(this.camera.position);
+      // Creep Rage Tier 2+ Ambush (#3)
+      if (this.stats.inCreep && this.stats.rageTier >= 2) {
+        this.stalker.triggerCreepAmbush(this.camera.position);
       }
 
       // AcousticEngine update (reverb zone, overhead creaks, 3-stem music, tinnitus, radio floor static, captions)
@@ -3230,8 +3230,8 @@ export class HorrorEngine {
       const floorDelta = sFloorIdx - pFloorIdx;
       this.stats.stalkerSameFloor = floorDelta === 0 && distToStalker < 28;
       this.acousticEngine.setAcousticZone(
-        this.stats.inCrawlspace
-          ? 'crawlspace'
+        this.stats.inCreep
+          ? 'creep'
           : this.currentAct === 'Act2_Gothic'
           ? 'crypt'
           : this.currentAct === 'Act3_AbyssalMine'
@@ -3291,7 +3291,7 @@ export class HorrorEngine {
 
       // #61, #62, #67, #69, #70, #113 Phase 12 Director & Habits
       this.camera.getWorldDirection(_rayDir);
-      this.phase12Director.recordHabitTick(dt, this.stats.isHiding, this.isSprinting, this.stats.inCrawlspace);
+      this.phase12Director.recordHabitTick(dt, this.stats.isHiding, this.isSprinting, this.stats.inCreep);
       this.phase12Director.recordBreadcrumb(dt, this.camera.position.x, this.camera.position.z, this.stats.currentFloor);
       this.stats.runTimeline = this.phase12Director.getTimeline();
       this.stats.dominantHabit = this.phase12Director.getAdaptiveCounter().dominantHabit;

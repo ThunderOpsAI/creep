@@ -1,7 +1,7 @@
 --!strict
 --[[
     ObjectiveTracker.luau
-    Server-authoritative fuse/seal/ritual DAG tracker for CRAWLSPACE: Appalachian Gothic Horror.
+    Server-authoritative fuse/seal/ritual DAG tracker for CREEP: Appalachian Gothic Horror.
     Architecture: Rojo Server Module (ServerScriptService.Server.Gameplay.ObjectiveTracker)
 
     Provides:

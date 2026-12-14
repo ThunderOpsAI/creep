@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 
 /**
- * Procedural Canvas Textures for CRAWLSPACE
+ * Procedural Canvas Textures for CREEP
  * Zero external file dependencies - 100% generated in HTML5 Canvas
  */
 export class ProceduralTextures {

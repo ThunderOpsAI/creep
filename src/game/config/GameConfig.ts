@@ -1,6 +1,6 @@
 /**
  * GameConfig.ts
- * Central balancing constants for CRAWLSPACE (Web version),
+ * Central balancing constants for CREEP (Web version),
  * mirroring src/shared/GameConfig.luau for behavioral consistency.
  */
 

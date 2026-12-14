@@ -382,7 +382,7 @@ runTest("HuntDirector EvaluateStalkerTarget uses NoiseBus attenuation and stage 
     assertNear((evalStage2.TargetPos :: any).X, 5, 0.001, "TargetPos X matches noise source")
 end)
 
-runTest("HuntDirector CrawlspaceVentKick rejects exploits, enforces cooldown, and cleans up on PlayerRemoving", function()
+runTest("HuntDirector CreepVentKick rejects exploits, enforces cooldown, and cleans up on PlayerRemoving", function()
     local now = 10.0
     local ventRemote = {
         OnServerEvent = createSignal(),
@@ -414,7 +414,7 @@ runTest("HuntDirector CrawlspaceVentKick rejects exploits, enforces cooldown, an
 
     local resWrongClass = HuntDirector.ValidateVentKick(player1, {
         ClassName = "Folder",
-        Name = "CrawlspaceVent",
+        Name = "CreepVent",
         Position = { X = 2, Y = 0, Z = 0 },
     })
     assertTrue(not resWrongClass.Allowed, "Rejects non-BasePart/Model instance")
@@ -425,14 +425,14 @@ runTest("HuntDirector CrawlspaceVentKick rejects exploits, enforces cooldown, an
         Name = "DiningTable",
         Position = { X = 2, Y = 0, Z = 0 },
     })
-    assertTrue(not resNotVent.Allowed, "Rejects part without CrawlspaceVent tag/attribute/name")
+    assertTrue(not resNotVent.Allowed, "Rejects part without CreepVent tag/attribute/name")
     assertEqual(resNotVent.ReasonCode, "NOT_A_VENT", "Not a vent reason")
 
     -- 2. Reject too far (> 14 studs)
     local farVent = {
         ClassName = "Part",
         Name = "CellarGrate",
-        Attributes = { CrawlspaceVent = true },
+        Attributes = { CreepVent = true },
         Position = { X = 20, Y = 0, Z = 0 },
     }
     local resTooFar = HuntDirector.ValidateVentKick(player1, farVent)
@@ -442,8 +442,8 @@ runTest("HuntDirector CrawlspaceVentKick rejects exploits, enforces cooldown, an
     -- 3. Valid vent kick via RemoteEvent marks vent open & emits VentKick noise
     local nearVent1 = {
         ClassName = "Part",
-        Name = "CrawlspaceVent_North",
-        Attributes = { CrawlspaceVent = true, IsOpen = false },
+        Name = "CreepVent_North",
+        Attributes = { CreepVent = true, IsOpen = false },
         Position = { X = 8, Y = 0, Z = 0 },
     }
     ventRemote.OnServerEvent:Fire(player1, nearVent1)
@@ -461,8 +461,8 @@ runTest("HuntDirector CrawlspaceVentKick rejects exploits, enforces cooldown, an
     -- 5. Rate-limit second valid vent within cooldown
     local nearVent2 = {
         ClassName = "Part",
-        Name = "CrawlspaceVent_South",
-        Attributes = { CrawlspaceVent = true, IsOpen = false },
+        Name = "CreepVent_South",
+        Attributes = { CreepVent = true, IsOpen = false },
         Position = { X = 6, Y = 0, Z = 0 },
     }
     local resAllowed2 = HuntDirector.ValidateVentKick(player1, nearVent2)
@@ -471,8 +471,8 @@ runTest("HuntDirector CrawlspaceVentKick rejects exploits, enforces cooldown, an
     now = 15.5
     local nearVent3 = {
         ClassName = "Part",
-        Name = "CrawlspaceVent_East",
-        Attributes = { CrawlspaceVent = true, IsOpen = false },
+        Name = "CreepVent_East",
+        Attributes = { CreepVent = true, IsOpen = false },
         Position = { X = 4, Y = 0, Z = 0 },
     }
     local resRateLimited = HuntDirector.ValidateVentKick(player1, nearVent3)
@@ -582,8 +582,8 @@ runTest("HuntDirector ValidateVentCrawl and HandleVentCrawlRequest enforce open 
 
     local closedVent = {
         ClassName = "Part",
-        Name = "CrawlspaceVent_Closed",
-        Attributes = { CrawlspaceVent = true, IsOpen = false },
+        Name = "CreepVent_Closed",
+        Attributes = { CreepVent = true, IsOpen = false },
         Position = { X = 4, Y = 0, Z = 0 },
     }
     local closedRes = HuntDirector.HandleVentCrawlRequest(player1, closedVent, true)
@@ -596,8 +596,8 @@ runTest("HuntDirector ValidateVentCrawl and HandleVentCrawlRequest enforce open 
 
     local openVent = {
         ClassName = "Part",
-        Name = "CrawlspaceVent_Open",
-        Attributes = { CrawlspaceVent = true, IsOpen = true },
+        Name = "CreepVent_Open",
+        Attributes = { CreepVent = true, IsOpen = true },
         Position = { X = 4, Y = 0, Z = 0 },
     }
     local okRes = HuntDirector.HandleVentCrawlRequest(player1, openVent, true)

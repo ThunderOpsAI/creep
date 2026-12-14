@@ -1,7 +1,7 @@
 --!strict
 --[[
     CameraAndAudioFeel.luau
-    Client game-feel module for CRAWLSPACE: Appalachian Gothic Horror.
+    Client game-feel module for CREEP: Appalachian Gothic Horror.
     Provides camera trauma shake, sprint FOV/bob feel, spatial 3D SFX via SoundService,
     and heartbeat/breathing pulse driven by TweenService + RunService.
 ]]
@@ -15,7 +15,7 @@ local Workspace = game:GetService("Workspace")
 local CameraAndAudioFeel = {}
 
 local LOCAL_PLAYER = Players.LocalPlayer
-local RENDER_STEP_NAME = "CrawlspaceCameraAndAudioFeel"
+local RENDER_STEP_NAME = "CreepCameraAndAudioFeel"
 
 local BASE_FOV = 70
 local SPRINT_FOV = 78
@@ -195,7 +195,7 @@ function CameraAndAudioFeel.Init()
 	isInitialized = true
 
 	local group = Instance.new("SoundGroup")
-	group.Name = "CrawlspaceFeelSFX"
+	group.Name = "CreepFeelSFX"
 	group.Volume = 1
 	group.Parent = SoundService
 	sfxGroup = group
@@ -219,7 +219,7 @@ function CameraAndAudioFeel.Init()
 	breathSound = br
 
 	local pv = Instance.new("NumberValue")
-	pv.Name = "CrawlspacePulseValue"
+	pv.Name = "CreepPulseValue"
 	pv.Value = 0
 	pv.Parent = SoundService
 	pulseValue = pv

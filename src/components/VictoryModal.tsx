@@ -59,7 +59,7 @@ export const VictoryModal: React.FC<VictoryModalProps> = ({ stats, onRestart, on
               BLACKWOOD HOLLOW — Authorities confirmed early this morning that an investigator dispatched into the long-abandoned Blackwood mountain estate has emerged alive after enduring an unfathomable trial beneath the timbers.
             </p>
             <p className="mt-2">
-              According to field records, the survivor utilized cramped foundation trenches and wall-stud crawl spaces to evade an 8-foot-tall porcelain-masked prowler that has haunted local folklore for fifty years.
+              According to field records, the survivor utilized cramped foundation trenches and wall-stud creeps to evade an 8-foot-tall porcelain-masked prowler that has haunted local folklore for fifty years.
             </p>
             {/* Floor-by-Floor Dwell Breakdown (#56) */}
             <div className="mt-3 p-2.5 bg-[#e9dec0] border border-stone-400 rounded font-mono text-[10px]">
@@ -103,8 +103,8 @@ export const VictoryModal: React.FC<VictoryModalProps> = ({ stats, onRestart, on
                 </span>
               </li>
               <li className="flex justify-between">
-                <span>CRAWL SPACE ESCAPES:</span>
-                <span className="font-bold">{stats.runStats.crawlspaceEscapes}</span>
+                <span>CREEP ESCAPES:</span>
+                <span className="font-bold">{stats.runStats.creepEscapes}</span>
               </li>
               <li className="flex justify-between">
                 <span>SIDE LEADS / VHS:</span>

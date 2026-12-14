@@ -2,7 +2,7 @@
 --[[
     AtmospherePresets.luau
     Typed Appalachian Gothic lighting, atmosphere, and post-FX presets
-    for CRAWLSPACE: Appalachian Gothic Horror.
+    for CREEP: Appalachian Gothic Horror.
     Architecture: Rojo Shared Module (ReplicatedStorage.Shared.Art.AtmospherePresets)
 ]]
 

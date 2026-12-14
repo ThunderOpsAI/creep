@@ -14,7 +14,7 @@ Fully implement the overhauled Act I Blackwood Estate in **Web (`src/game/`)** f
 
 ## Notes
 
-- **Domain**: Appalachian Gothic Survival Horror (`crawl-space`), dual-target: Three.js/TypeScript (`src/game/`) first, then Roblox/Luau (`rojo_project/`).
+- **Domain**: Appalachian Gothic Survival Horror (`creep`), dual-target: Three.js/TypeScript (`src/game/`) first, then Roblox/Luau (`rojo_project/`).
 - **Execution override**: Execution IS carried into this map (beyond planning), resolving design/architecture decisions first, then graduating implementation & verification tickets.
 - **Skills to consult**: `/grilling`, `/domain-modeling`, `/research`, `/tdd` (for Web tests).
 - **Tracker**: Local-markdown tracker in `.issues/`.

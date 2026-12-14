@@ -17,6 +17,6 @@ Update `src/game/entities/StalkerEntity.ts`, `src/game/systems/StalkerStateMachi
 
 ## Resolution
 
-- Created [EstateNavGraph.ts](file:///Users/thunderopsai/Documents/Workspace/01_Projects/roblox-games/crawl-space/src/game/world/EstateNavGraph.ts) building a 3D A\* navigation graph across all 31 rooms, shared interior doorways, and all 7 staircase flights (`ESTATE_STAIRS`), plus `getFloorBiasedPatrolTarget()` (75% bias toward player's current or adjacent floor).
+- Created [EstateNavGraph.ts](file:///Users/thunderopsai/Documents/Workspace/01_Projects/roblox-games/creep/src/game/world/EstateNavGraph.ts) building a 3D A\* navigation graph across all 31 rooms, shared interior doorways, and all 7 staircase flights (`ESTATE_STAIRS`), plus `getFloorBiasedPatrolTarget()` (75% bias toward player's current or adjacent floor).
 - Wired `EstateNavGraph` into `StalkerEntity.ts` for Act I patrol, cross-floor A\* steering, and smooth Y-interpolation up/down stairs (`minY = group.position.y + 0.4` so floor slabs don't block movement).
 - Added `src/game/__tests__/StalkerNavGraph.test.ts` (2 tests); `npm test` (10 files, 27 tests) and `npm run lint` pass.

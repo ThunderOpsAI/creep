@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { ProceduralTextures } from '../textures/ProceduralTextures';
-import { InteractiveObject, HazardZone, CrawlspaceZone } from './LevelBuilder';
+import { InteractiveObject, HazardZone, CreepZone } from './LevelBuilder';
 
 export function createBatteryPackMesh(): THREE.Group {
   const group = new THREE.Group();
@@ -115,7 +115,7 @@ export function buildLevel3AbyssalMine(
   hazardZones: HazardZone[],
   wallColliders: THREE.Box3[],
   doorColliders: Map<string, THREE.Box3>,
-  crawlspaceZones: CrawlspaceZone[],
+  creepZones: CreepZone[],
   lights: THREE.Light[]
 ) {
   const addStatic = (mesh: THREE.Object3D) => {
@@ -337,11 +337,11 @@ export function buildLevel3AbyssalMine(
     extraData: { hideStyle: 'squeeze', facingYaw: Math.PI },
   });
 
-  // Low Crawlspace Under-Timber Bypass in Junction (X: -7.5 to -4.2, Z: -135 to -146)
+  // Low Creep Under-Timber Bypass in Junction (X: -7.5 to -4.2, Z: -135 to -146)
   const crawlBypassRoof = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.25, 11.0), timberMat);
   crawlBypassRoof.position.set(-5.8, Y_FLOOR + 1.4, -140.5);
   scene.add(crawlBypassRoof);
-  crawlspaceZones.push({
+  creepZones.push({
     id: 'crawl_mine_bypass',
     name: 'Collapsed Timber Crawl Bypass',
     box: new THREE.Box3(

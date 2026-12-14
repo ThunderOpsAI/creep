@@ -102,8 +102,8 @@ export const ESTATE_ROOMS: EstateRoomDef[] = [
     fogColor: 0x120806, fogDensity: 0.05, ambientColor: 0x2a140d, flickerIntensity: 0.45,
   },
   {
-    id: 'b1_crawlspace',
-    name: 'Sub-Floor Crawlspace',
+    id: 'b1_creep',
+    name: 'Sub-Floor Creep',
     floor: 'B1',
     minX: -22, maxX: -6, minZ: -24, maxZ: -12,
     fogColor: 0x050608, fogDensity: 0.06, ambientColor: 0x101318, flickerIntensity: 0.25,

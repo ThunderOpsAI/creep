@@ -20,7 +20,7 @@ const TAPE_CATALOG: VhsEntry[] = [
     recorded: 'OCT 14, 1974 · 22:18 EST',
     transcript: [
       '[STATIC HISS — HANDHELD CAMERA PANNING ACROSS WET STONE]',
-      'FOREMAN: "We sealed the sub-floor crawlspaces after the third crew refused to go under the parlor joists."',
+      'FOREMAN: "We sealed the sub-floor creeps after the third crew refused to go under the parlor joists."',
       'FOREMAN: "Whatever is down here tracks flashlight glare through the slats. Hold your breath when it scrapes overhead."',
       '[METALLIC DRAG — TAPE CUTS OUT]',
     ],

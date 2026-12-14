@@ -1,7 +1,7 @@
 --!strict
 --[[
     Net.luau
-    Clean, type-safe network layer for CRAWLSPACE: Appalachian Gothic Horror.
+    Clean, type-safe network layer for CREEP: Appalachian Gothic Horror.
     Architecture: Rojo Shared Module (ReplicatedStorage.Shared.Net)
 
     Auto-bootstraps RemoteEvents & RemoteFunctions in ReplicatedStorage.GameRemotes
@@ -30,7 +30,7 @@ export type EventName =
     | "GameStateSync"
     | "SanityUpdated"
     | "BatteryUpdated"
-    | "CrawlspaceVentKick"
+    | "CreepVentKick"
     | "HoldBreath"
     | "DynamoCharge"
     | "CameraFlash"

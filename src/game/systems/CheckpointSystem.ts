@@ -5,7 +5,7 @@
  */
 import { LevelAct } from './GameState';
 
-const CHECKPOINT_STORAGE_KEY = 'crawlspace_checkpoint_v1';
+const CHECKPOINT_STORAGE_KEY = 'creep_checkpoint_v1';
 
 export interface CheckpointData {
   version: number;

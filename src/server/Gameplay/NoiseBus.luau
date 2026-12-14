@@ -1,7 +1,7 @@
 --!strict
 --[[
     NoiseBus.luau
-    Server-authoritative acoustic bus for CRAWLSPACE: Appalachian Gothic Horror.
+    Server-authoritative acoustic bus for CREEP: Appalachian Gothic Horror.
     Architecture: Rojo Server Module (ServerScriptService.Server.Gameplay.NoiseBus)
 
     Provides:

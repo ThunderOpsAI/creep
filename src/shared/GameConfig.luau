@@ -2,7 +2,7 @@
 --[[
     GameConfig.luau
     Central balancing constants and dynamic difficulty scaling logic
-    for CRAWLSPACE: Appalachian Gothic Horror.
+    for CREEP: Appalachian Gothic Horror.
     Architecture: Rojo Shared Module (ReplicatedStorage.Shared.GameConfig)
 
     Provides:

@@ -2,7 +2,7 @@
 --[[
     PacingConfig.luau
     Pure Luau pacing rules, stage escalation thresholds, noise classification,
-    and vent-kick validation constants for CRAWLSPACE: Appalachian Gothic Horror.
+    and vent-kick validation constants for CREEP: Appalachian Gothic Horror.
     Architecture: Rojo Shared Module (ReplicatedStorage.Shared.Core.PacingConfig)
 ]]
 
@@ -147,7 +147,7 @@ PacingConfig.VENT_KICK = {
     MaxDistanceStuds = 14.0,
     CooldownSeconds = 1.5,
     NoiseDb = 65.0,
-    RequiredTagOrAttribute = "CrawlspaceVent",
+    RequiredTagOrAttribute = "CreepVent",
     AllowedNameSubstring = "vent",
 } :: VentKickRules
 

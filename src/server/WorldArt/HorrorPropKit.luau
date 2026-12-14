@@ -2,7 +2,7 @@
 --[[
     HorrorPropKit.luau
     Server procedural Appalachian Gothic prop & environmental detail builder
-    for CRAWLSPACE: Appalachian Gothic Horror.
+    for CREEP: Appalachian Gothic Horror.
     Architecture: Rojo Server Module (ServerScriptService.Server.WorldArt.HorrorPropKit)
 
     Layers cleanly over ProceduralGreyboxBuilder without breaking spawns or navigation:

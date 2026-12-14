@@ -2,7 +2,7 @@
 --[[
     GameManager.luau
     Phase 1: Session Management, Pod Queues & Dynamic Difficulty Scaling
-    Authoritative server loop for CRAWLSPACE: Appalachian Gothic Horror.
+    Authoritative server loop for CREEP: Appalachian Gothic Horror.
     Architecture: Rojo Server Module (ServerScriptService.Server.GameManager)
 
     Handles:
@@ -75,7 +75,7 @@ local function generatePadlockCode(): string
 end
 
 function GameManager.Init()
-    print("[GameManager] Bootstrapping CRAWLSPACE backend systems...")
+    print("[GameManager] Bootstrapping CREEP backend systems...")
 
     -- Build Greybox environment
     local lobby = ProceduralGreyboxBuilder.BuildLobby()
@@ -484,7 +484,7 @@ function GameManager.GetSession(): Types.GameState
 end
 
 local DataStoreService = game:GetService("DataStoreService")
-local CHECKPOINT_STORE_NAME = "CrawlspaceCheckpoints_v1"
+local CHECKPOINT_STORE_NAME = "CreepCheckpoints_v1"
 
 function GameManager.SaveCheckpoint(player: Player, checkpointData: { [string]: any }): (boolean, string?)
     local ok, err = pcall(function()

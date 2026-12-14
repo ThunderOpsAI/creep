@@ -1,7 +1,7 @@
 --!strict
 --[[
     init.server.luau
-    Master server bootstrap for CRAWLSPACE: Appalachian Gothic Horror.
+    Master server bootstrap for CREEP: Appalachian Gothic Horror.
     Architecture: Rojo Server Entrypoint (ServerScriptService.Server.init)
 
     Orchestrates all server-authoritative subsystems in strict dependency order:
@@ -14,7 +14,7 @@
 ]]
 
 print("==================================================")
-print(" CRAWLSPACE: Appalachian Gothic Horror [SERVER]   ")
+print(" CREEP: Appalachian Gothic Horror [SERVER]   ")
 print("==================================================")
 
 local GameManager = require(script.GameManager)

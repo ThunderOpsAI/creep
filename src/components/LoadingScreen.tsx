@@ -12,7 +12,7 @@ interface LoadingScreenProps {
 const SURVIVAL_TIPS = [
   'The Stalker has acute hearing: sprinting footsteps and shattered glass draw it across the estate.',
   'Extinguish your flashlight before slipping into an armoire or under a desk, or it will spot the beam.',
-  'Crouch [C / Ctrl] to slip silently beneath hanging meat chains and into between-the-wall crawlspaces.',
+  'Crouch [C / Ctrl] to slip silently beneath hanging meat chains and into between-the-wall creeps.',
   'Turn on sinks or static televisions to lure the Stalker away while you search for fuses.',
   'Shine your beam or trigger a camera flash [Q] straight into the Stalker’s eyes to stagger it.',
   'Holding your breath [Space] inside tight furniture silences your panic—watch your oxygen reserve.',
@@ -25,7 +25,7 @@ const DESCENT_WHISPERS = [
   'Subterranean crypts unsealed below the cellar...',
   'Blackwood coal shafts echoing in the dark...',
   'It hears the click of your lantern...',
-  'Do not let it reach inside the crawlspace.',
+  'Do not let it reach inside the creep.',
 ];
 
 export const LoadingScreen: React.FC<LoadingScreenProps> = ({ onComplete }) => {
@@ -120,7 +120,7 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({ onComplete }) => {
         </p>
 
         <h1 className="font-gothic text-4xl sm:text-5xl md:text-6xl font-black tracking-[0.18em] text-stone-100 mb-3 drop-shadow-[0_8px_28px_rgba(0,0,0,0.95)]">
-          CRAWLSPACE
+          CREEP
         </h1>
 
         <p className="text-sm sm:text-base text-stone-300/90 font-prose italic h-6 mb-6">

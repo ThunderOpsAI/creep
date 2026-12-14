@@ -1,7 +1,7 @@
 --!strict
 --[[
     ObjectivePanelUI.luau
-    Responsive Mobile + Desktop Objective & Vitals Panel for CRAWLSPACE.
+    Responsive Mobile + Desktop Objective & Vitals Panel for CREEP.
     Anchored to the top-right corner so the center gameplay viewport is never blocked.
 ]]
 

@@ -3,11 +3,11 @@ import { ProceduralTextures } from '../textures/ProceduralTextures';
 import {
   InteractiveObject,
   HazardZone,
-  CrawlspaceZone,
+  CreepZone,
 } from './LevelBuilder';
 
 export interface ExpansionBuildResult {
-  crawlspaceZones: CrawlspaceZone[];
+  creepZones: CreepZone[];
   subFloorDustEmitter: THREE.Points;
   mannequinMeshes: THREE.Mesh[];
   secretPassageGroup: THREE.Group;
@@ -49,13 +49,13 @@ export class LevelExpansion {
       opacity: 0.78,
     });
 
-    const crawlspaceZones: CrawlspaceZone[] = [];
+    const creepZones: CreepZone[] = [];
     const mannequinMeshes: THREE.Mesh[] = [];
     const stormShutters: THREE.Mesh[] = [];
 
     if (skipAct1) {
       return {
-        crawlspaceZones,
+        creepZones,
         subFloorDustEmitter: new THREE.Points(),
         mannequinMeshes,
         secretPassageGroup: new THREE.Group(),
@@ -64,7 +64,7 @@ export class LevelExpansion {
       };
     }
 
-    // ==================== 1. CRAWLSPACE NETWORK (#1, #2, #4, #6, #7, #8, #10) ====================
+    // ==================== 1. CREEP NETWORK (#1, #2, #4, #6, #7, #8, #10) ====================
     // Crawlway A: Foyer <-> Dining Parlor Wall-Stud Tunnel (width 1.2m, height 1.2m)
     const crawlAFoyerDining = new THREE.Group();
     crawlAFoyerDining.position.set(-5.0, 0.6, 4.0);
@@ -101,9 +101,9 @@ export class LevelExpansion {
     }
     scene.add(crawlAFoyerDining);
 
-    crawlspaceZones.push({
+    creepZones.push({
       id: 'crawl_foyer_dining',
-      name: 'Foyer-Dining Wall Crawlspace',
+      name: 'Foyer-Dining Wall Creep',
       box: new THREE.Box3(new THREE.Vector3(-5.7, 0, 0), new THREE.Vector3(-4.3, 1.25, 8.0)),
       ceilingY: 1.25,
       ventOpeningPos: new THREE.Vector3(-5.0, 0.6, 7.8),
@@ -157,9 +157,9 @@ export class LevelExpansion {
     }
     scene.add(crawlBKitchenStudy);
 
-    crawlspaceZones.push({
+    creepZones.push({
       id: 'crawl_kitchen_study',
-      name: 'Kitchen-Study Wall Crawlspace',
+      name: 'Kitchen-Study Wall Creep',
       box: new THREE.Box3(new THREE.Vector3(12.2, 0, -2.7), new THREE.Vector3(23.8, 1.25, -1.3)),
       ceilingY: 1.25,
       ventOpeningPos: new THREE.Vector3(12.5, 0.6, -2.0),
@@ -202,9 +202,9 @@ export class LevelExpansion {
     crawlCHallwayBasement.add(crawlCCeil);
     scene.add(crawlCHallwayBasement);
 
-    crawlspaceZones.push({
+    creepZones.push({
       id: 'crawl_hallway_basement',
-      name: 'Basement Utility Crawlspace',
+      name: 'Basement Utility Creep',
       box: new THREE.Box3(new THREE.Vector3(2.3, 0, -26.5), new THREE.Vector3(3.7, 1.25, -13.5)),
       ceilingY: 1.25,
       ventOpeningPos: new THREE.Vector3(3.0, 0.6, -14.0),
@@ -216,7 +216,7 @@ export class LevelExpansion {
     timberDebris.rotation.set(0.2, 0.4, 0.1);
     addStatic(timberDebris);
 
-    // Crawl Space Centipedes / Rats Hazard Zone (#7)
+    // Creep Centipedes / Rats Hazard Zone (#7)
     hazardZones.push({
       id: 'hazard_crawl_vermin',
       type: 'centipedes',
@@ -282,7 +282,7 @@ export class LevelExpansion {
       scene.add(plank);
     }
 
-    crawlspaceZones.push({
+    creepZones.push({
       id: 'crawl_subfloor_trench',
       name: 'Sub-Floor Foundation Trench',
       box: new THREE.Box3(new THREE.Vector3(-13.0, -1.3, -22.0), new THREE.Vector3(3.0, 0.05, 0.0)),
@@ -930,7 +930,7 @@ export class LevelExpansion {
     }
 
     return {
-      crawlspaceZones,
+      creepZones,
       subFloorDustEmitter,
       mannequinMeshes,
       secretPassageGroup,

@@ -73,7 +73,7 @@ function FirstPersonController.Init()
         -- Crouch Key [C] or [LeftControl] (Blocked if ceiling lock is active)
         elseif input.KeyCode == Enum.KeyCode.C or input.KeyCode == Enum.KeyCode.LeftControl then
             if isCeilingLocked then
-                -- Cannot uncrouch under low crawlspace ceiling
+                -- Cannot uncrouch under low creep ceiling
                 isCrouching = true
             else
                 isCrouching = not isCrouching
@@ -116,7 +116,7 @@ function FirstPersonController.Init()
             end
             local isShiftHeld = UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) or UserInputService:IsKeyDown(Enum.KeyCode.RightShift)
             if isShiftHeld and currentHoveredObject and (currentHoveredObject:HasTag(GameConfig.TAGS.VentGrate) or (currentHoveredObject.Parent and currentHoveredObject.Parent:HasTag(GameConfig.TAGS.VentGrate))) then
-                Net.FireServer("CrawlspaceVentKick", currentHoveredObject)
+                Net.FireServer("CreepVentKick", currentHoveredObject)
             else
                 FirstPersonController.TryInteract()
             end
@@ -234,7 +234,7 @@ function FirstPersonController.Update(dt: number)
 
     -- Live Client HUD Telemetry Updates
     HorrorHUD.UpdateStamina(stamina)
-    HorrorHUD.SetCrawlspaceLocked(isCeilingLocked)
+    HorrorHUD.SetCreepLocked(isCeilingLocked)
     HorrorHUD.UpdateOxygen(oxygen)
 
     local dbRatio = 0.08

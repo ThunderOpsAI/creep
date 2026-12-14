@@ -20,7 +20,7 @@ export interface PerkDefinition {
 
 export const PERK_DEFINITIONS: PerkDefinition[] = [
   { id: 'None', name: 'No Perk', bonus: 'Standard baseline', tradeoff: 'No drawbacks' },
-  { id: 'TunnelRat', name: 'Tunnel Rat', bonus: '+35% crouch & crawlspace speed', tradeoff: '-10% standing sprint speed' },
+  { id: 'TunnelRat', name: 'Tunnel Rat', bonus: '+35% crouch & creep speed', tradeoff: '-10% standing sprint speed' },
   { id: 'GreasedHinges', name: 'Greased Hinges', bonus: 'Silent door opening & faster hiding', tradeoff: 'Barricades hold 15% less time' },
   { id: 'Eveready', name: 'Eveready', bonus: '-30% flashlight drain, +25% dynamo charge', tradeoff: 'Dynamo crank emits +15% noise' },
   { id: 'IronNerves', name: 'Iron Nerves', bonus: '-30% sanity drain & calmer BPM', tradeoff: 'Laudanum restores 15% less sanity' },
@@ -141,8 +141,8 @@ export interface GameStats {
   isMineLiftUnlocked: boolean;
   isSolo: boolean;
   adrenalineUsed: boolean;
-  // Phase 6 Crawl Space Biometrics
-  inCrawlspace: boolean;
+  // Phase 6 Creep Biometrics
+  inCreep: boolean;
   isCrouched: boolean;
   ceilingHeight: number;
   // Phase 7 Keys & Tools
@@ -185,7 +185,7 @@ export interface GameStats {
     startTime: number;
     completionTime: number;
     timesSpotted: number;
-    crawlspaceEscapes: number;
+    creepEscapes: number;
     damageTaken: number;
     finalRank?: 'S' | 'A' | 'B' | 'C';
     stealthRating?: number;
@@ -324,7 +324,7 @@ export const INITIAL_GAME_STATE: GameStats = {
   isMineLiftUnlocked: false,
   isSolo: false,
   adrenalineUsed: false,
-  inCrawlspace: false,
+  inCreep: false,
   isCrouched: false,
   ceilingHeight: 3.5,
   hasShedKey: false,
@@ -362,7 +362,7 @@ export const INITIAL_GAME_STATE: GameStats = {
     startTime: 0,
     completionTime: 0,
     timesSpotted: 0,
-    crawlspaceEscapes: 0,
+    creepEscapes: 0,
     damageTaken: 0,
     stealthRating: 100,
     sideQuestsCompleted: 0,

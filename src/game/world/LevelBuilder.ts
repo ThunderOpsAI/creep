@@ -65,7 +65,7 @@ export interface HazardZone {
   extraData?: Record<string, unknown>;
 }
 
-export interface CrawlspaceZone {
+export interface CreepZone {
   id: string;
   name: string;
   box: THREE.Box3;
@@ -81,7 +81,7 @@ export interface LevelBuildResult {
   wallColliders: THREE.Box3[];
   doorColliders: Map<string, THREE.Box3>;
   porchLantern: THREE.PointLight;
-  crawlspaceZones: CrawlspaceZone[];
+  creepZones: CreepZone[];
   floorSurfaces?: THREE.Box3[];
   stairRamps?: StairRamp[];
   subFloorDustEmitter?: THREE.Points;
@@ -691,7 +691,7 @@ export class LevelBuilder {
       hazardZones,
       wallColliders,
       doorColliders,
-      expansion.crawlspaceZones,
+      expansion.creepZones,
       lights
     );
 
@@ -703,7 +703,7 @@ export class LevelBuilder {
       wallColliders,
       doorColliders,
       porchLantern,
-      crawlspaceZones: expansion.crawlspaceZones,
+      creepZones: expansion.creepZones,
       floorSurfaces: estateOut.floorSurfaces,
       stairRamps: estateOut.stairRamps,
       subFloorDustEmitter: expansion.subFloorDustEmitter,

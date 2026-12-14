@@ -2,7 +2,7 @@
 --[[
     AtmosphereController.luau
     Client-side lighting, atmosphere, post-FX (Bloom, ColorCorrection, DepthOfField, Vignette),
-    and subtle dust motes controller for CRAWLSPACE: Appalachian Gothic Horror.
+    and subtle dust motes controller for CREEP: Appalachian Gothic Horror.
     Architecture: Rojo Client Module (StarterPlayerScripts.Client.Visuals.AtmosphereController)
 ]]
 
@@ -70,44 +70,44 @@ local function trackTween(instance: Instance, tweenInfo: TweenInfo, properties: 
 end
 
 local function ensureLightingEffects()
-    local existingAtmo = Lighting:FindFirstChild("CrawlspaceAtmosphere")
+    local existingAtmo = Lighting:FindFirstChild("CreepAtmosphere")
     if existingAtmo and existingAtmo:IsA("Atmosphere") then
         atmosphereInstance = existingAtmo
     else
         local atmo = Instance.new("Atmosphere")
-        atmo.Name = "CrawlspaceAtmosphere"
+        atmo.Name = "CreepAtmosphere"
         atmo.Parent = Lighting
         atmosphereInstance = atmo
     end
 
-    local existingCC = Lighting:FindFirstChild("CrawlspaceColorCorrection")
+    local existingCC = Lighting:FindFirstChild("CreepColorCorrection")
     if existingCC and existingCC:IsA("ColorCorrectionEffect") then
         colorCorrectionInstance = existingCC
     else
         local cc = Instance.new("ColorCorrectionEffect")
-        cc.Name = "CrawlspaceColorCorrection"
+        cc.Name = "CreepColorCorrection"
         cc.Enabled = true
         cc.Parent = Lighting
         colorCorrectionInstance = cc
     end
 
-    local existingDOF = Lighting:FindFirstChild("CrawlspaceDepthOfField")
+    local existingDOF = Lighting:FindFirstChild("CreepDepthOfField")
     if existingDOF and existingDOF:IsA("DepthOfFieldEffect") then
         depthOfFieldInstance = existingDOF
     else
         local dof = Instance.new("DepthOfFieldEffect")
-        dof.Name = "CrawlspaceDepthOfField"
+        dof.Name = "CreepDepthOfField"
         dof.Enabled = true
         dof.Parent = Lighting
         depthOfFieldInstance = dof
     end
 
-    local existingBloom = Lighting:FindFirstChild("CrawlspaceBloom")
+    local existingBloom = Lighting:FindFirstChild("CreepBloom")
     if existingBloom and existingBloom:IsA("BloomEffect") then
         bloomInstance = existingBloom
     else
         local bloom = Instance.new("BloomEffect")
-        bloom.Name = "CrawlspaceBloom"
+        bloom.Name = "CreepBloom"
         bloom.Enabled = true
         bloom.Intensity = 0.55
         bloom.Size = 22
@@ -132,7 +132,7 @@ local function ensureVignetteGui()
         return
     end
 
-    local existing = playerGui:FindFirstChild("CrawlspaceHorrorVignette")
+    local existing = playerGui:FindFirstChild("CreepHorrorVignette")
     if existing and existing:IsA("ScreenGui") then
         vignetteGui = existing
         table.clear(vignetteFrames)
@@ -145,7 +145,7 @@ local function ensureVignetteGui()
     end
 
     local gui = Instance.new("ScreenGui")
-    gui.Name = "CrawlspaceHorrorVignette"
+    gui.Name = "CreepHorrorVignette"
     gui.IgnoreGuiInset = true
     gui.ResetOnSpawn = false
     gui.DisplayOrder = 1

@@ -1,14 +1,14 @@
 --!strict
 --[[
     init.client.luau
-    Master client bootstrap for CRAWLSPACE: Appalachian Gothic Horror.
+    Master client bootstrap for CREEP: Appalachian Gothic Horror.
     Architecture: Rojo Client Entrypoint (StarterPlayerScripts.Client.init)
 
     Initializes first-person controller, flashlight, sanity FX, hiding client, HUD, and VHS Loading Screen.
 ]]
 
 print("==================================================")
-print(" CRAWLSPACE: Appalachian Gothic Horror [CLIENT]   ")
+print(" CREEP: Appalachian Gothic Horror [CLIENT]   ")
 print("==================================================")
 
 local LoadingScreen = require(script.LoadingScreen)

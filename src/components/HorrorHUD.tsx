@@ -84,7 +84,7 @@ export const HorrorHUD: React.FC<HorrorHUDProps> = ({
       <div className="absolute inset-0 pointer-events-none z-20 flex flex-col justify-between p-5 select-none">
         <div className="flex items-center justify-between">
           <div className="text-xs font-mono tracking-widest uppercase text-amber-200/85">
-            CRAWLSPACE · Safe House
+            CREEP · Safe House
             {stats.equippedPerk !== 'None' && (
               <span className="ml-2 text-amber-400">· {stats.equippedPerk}</span>
             )}
@@ -640,9 +640,9 @@ export const HorrorHUD: React.FC<HorrorHUDProps> = ({
                 [W] Lean Out · [A/D] Peek Side · [Space] Breath · [E] Exit
               </span>
             </div>
-          ) : stats.inCrawlspace ? (
+          ) : stats.inCreep ? (
             <div className="px-3 py-1 bg-black/75 border border-amber-700/60 rounded font-mono text-[10px] text-amber-200">
-              CRAWLSPACE · CROUCH LOCKED
+              CREEP · CROUCH LOCKED
             </div>
           ) : isCrouching ? (
             <div className="px-3 py-1 bg-black/75 border border-emerald-700/60 rounded font-mono text-[10px] text-emerald-300">

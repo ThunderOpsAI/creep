@@ -175,8 +175,8 @@ export interface RunDossierRecord {
   highestMasteryMedal?: 'None' | 'Bronze' | 'Silver' | 'Gold' | 'Obsidian';
 }
 
-const SETTINGS_KEY = 'crawlspace_settings_v2';
-const DOSSIER_KEY = 'crawlspace_dossier_v1';
+const SETTINGS_KEY = 'creep_settings_v2';
+const DOSSIER_KEY = 'creep_dossier_v1';
 
 const RANK_ORDER: Record<'S' | 'A' | 'B' | 'C', number> = { S: 4, A: 3, B: 2, C: 1 };
 
@@ -196,7 +196,7 @@ export interface DailyChallengeSpec {
 export class SettingsStore {
   public static load(): GameSettings {
     try {
-      const raw = localStorage.getItem(SETTINGS_KEY) || localStorage.getItem('crawlspace_settings_v1');
+      const raw = localStorage.getItem(SETTINGS_KEY) || localStorage.getItem('creep_settings_v1');
       if (!raw) {
         return {
           ...DEFAULT_SETTINGS,

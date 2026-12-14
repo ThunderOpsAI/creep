@@ -29,7 +29,7 @@ local staminaBar: Frame?
 local batteryBar: Frame?
 local oxygenBar: Frame?
 local vuNeedle: Frame?
-local crawlspaceBanner: TextLabel?
+local creepBanner: TextLabel?
 local keysLabel: TextLabel?
 local rageLabel: TextLabel?
 local promptLabel: TextLabel?
@@ -157,7 +157,7 @@ function HorrorHUD.Init()
     needle.Parent = vuContainer
     vuNeedle = needle
 
-    -- Crawlspace Indicator Banner (#3)
+    -- Creep Indicator Banner (#3)
     local banner = Instance.new("TextLabel")
     banner.Name = "CrawlBanner"
     banner.Size = UDim2.new(0, 260, 0, 24)
@@ -167,10 +167,10 @@ function HorrorHUD.Init()
     banner.TextColor3 = Color3.fromRGB(245, 158, 11)
     banner.Font = Enum.Font.SpecialElite
     banner.TextSize = 13
-    banner.Text = "[CRAWLSPACE CEILING LOCKED]"
+    banner.Text = "[CREEP CEILING LOCKED]"
     banner.Visible = false
     banner.Parent = gui
-    crawlspaceBanner = banner
+    creepBanner = banner
 
     -- Keyring & Tools Inventory HUD (#15)
     local keys = Instance.new("TextLabel")
@@ -404,7 +404,7 @@ function HorrorHUD.Init()
     sumTitle.TextColor3 = Color3.fromRGB(240, 200, 110)
     sumTitle.Font = Enum.Font.GothamBold
     sumTitle.TextSize = 22
-    sumTitle.Text = "ESCAPED THE CRAWLSPACE"
+    sumTitle.Text = "ESCAPED THE CREEP"
     sumTitle.Parent = sumModal
     summaryTitle = sumTitle
 
@@ -507,9 +507,9 @@ function HorrorHUD.UpdateDecibel(dbRatio: number)
     end
 end
 
-function HorrorHUD.SetCrawlspaceLocked(isLocked: boolean)
-    if crawlspaceBanner then
-        crawlspaceBanner.Visible = isLocked
+function HorrorHUD.SetCreepLocked(isLocked: boolean)
+    if creepBanner then
+        creepBanner.Visible = isLocked
     end
 end
 
@@ -622,7 +622,7 @@ function HorrorHUD.OnGameStateSync(session: Types.GameState)
 
     if summaryFrame and summaryTitle and summaryBody then
         if session.Act == "Victory" or allDowned then
-            summaryTitle.Text = if session.Act == "Victory" then "ESCAPED THE CRAWLSPACE" else "CONSUMED BY THE DARK"
+            summaryTitle.Text = if session.Act == "Victory" then "ESCAPED THE CREEP" else "CONSUMED BY THE DARK"
             summaryTitle.TextColor3 = if session.Act == "Victory" then Color3.fromRGB(110, 235, 145) else Color3.fromRGB(235, 80, 80)
             local mins = math.floor(session.ElapsedTime / 60)
             local secs = math.floor(session.ElapsedTime % 60)

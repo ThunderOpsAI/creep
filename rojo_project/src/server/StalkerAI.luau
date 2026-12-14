@@ -324,8 +324,8 @@ function StalkerAI.Step()
     -- 3. Door interaction / Peeking & Barricade Bashing (#14, #21)
     StalkerAI.HandleDoorCollisions()
 
-    -- 4. Crawlspace Reach-In Grab Check (#5)
-    StalkerAI.CheckCrawlspaceReachIn(session)
+    -- 4. Creep Reach-In Grab Check (#5)
+    StalkerAI.CheckCreepReachIn(session)
 
     -- 5. Senses check: Sight
     local visiblePlayer = StalkerAI.CheckSight(diff)
@@ -643,7 +643,7 @@ function StalkerAI.HandleDoorCollisions()
     end
 end
 
-function StalkerAI.CheckCrawlspaceReachIn(session: Types.GameState)
+function StalkerAI.CheckCreepReachIn(session: Types.GameState)
     if not rootPart or not humanoid then return end
 
     local CollectionService = game:GetService("CollectionService")
@@ -651,7 +651,7 @@ function StalkerAI.CheckCrawlspaceReachIn(session: Types.GameState)
         if vent:IsA("BasePart") then
             local ventDist = (rootPart.Position - vent.Position).Magnitude
             if ventDist <= 8.0 then
-                -- Check if any crouching player is within 4.5 studs of vent inside crawl space (#5)
+                -- Check if any crouching player is within 4.5 studs of vent inside creep (#5)
                 for _, player in ipairs(Players:GetPlayers()) do
                     local char = player.Character
                     if char and char:FindFirstChild("HumanoidRootPart") then

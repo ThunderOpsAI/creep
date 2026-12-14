@@ -80,7 +80,7 @@ const fileConfigs = [
     path: 'src/client/FirstPersonController.luau',
     realPath: 'src/client/FirstPersonController.luau',
     phase: 6,
-    phaseName: 'Phase 6: Crawl Space & Traversal',
+    phaseName: 'Phase 6: Creep & Traversal',
     category: 'client',
     description: 'First-person controller with camera lock, head bobbing, forced crouch ceiling lock (#3), and full Phase 6-10 input bindings.',
   },
@@ -146,7 +146,7 @@ const fileConfigs = [
     phase: 9,
     phaseName: 'Phase 9: Gritty Horror HUD',
     category: 'client',
-    description: 'Analog VU decibel noise needle gauge (#48), oxygen bar (#31), crawl space banner (#3), key badges (#15), and rage tier indicator (#27).',
+    description: 'Analog VU decibel noise needle gauge (#48), oxygen bar (#31), creep banner (#3), key badges (#15), and rage tier indicator (#27).',
   },
   {
     path: 'src/client/SanityAndJumpscareClient.luau',
@@ -237,9 +237,9 @@ const phaseReports = [
   },
   {
     phase: 6,
-    title: 'PHASE 6: The Signature "CRAWLSPACE" Network & Claustrophobia Mechanics (Features #1–#10)',
+    title: 'PHASE 6: The Signature "CREEP" Network & Claustrophobia Mechanics (Features #1–#10)',
     status: 'COMPLETE',
-    summary: 'Implemented Wall-Stud Peepholes (#1), Sub-Floor Plank Gaps (#2), Forced Crouch Ceiling Lock (#3), Crawl Space Vent Grates (#4), Reach-In Grab (#5), Collapsed Dead-Ends (#6), Crawl Centipedes/Rats (#7), Pipe Steam Valves (#8), Floorboard Creak & Muffled Audio (#9), and One-Way Drop Chutes (#10). Fully integrated across Web Three.js and Luau Rojo codebase.',
+    summary: 'Implemented Wall-Stud Peepholes (#1), Sub-Floor Plank Gaps (#2), Forced Crouch Ceiling Lock (#3), Creep Vent Grates (#4), Reach-In Grab (#5), Collapsed Dead-Ends (#6), Crawl Centipedes/Rats (#7), Pipe Steam Valves (#8), Floorboard Creak & Muffled Audio (#9), and One-Way Drop Chutes (#10). Fully integrated across Web Three.js and Luau Rojo codebase.',
     files: [
       'src/game/world/LevelExpansion.ts',
       'src/game/HorrorEngine.ts',
@@ -248,7 +248,7 @@ const phaseReports = [
       'src/server/PuzzleService.luau',
       'src/server/StalkerAI.luau',
     ],
-    testInstructions: 'Press [C] to enter between-the-wall crawlspaces; verify ceiling locks standing mode. Crawl beneath the Grand Hallway sub-floor trench; listen for muffled overhead Stalker footsteps. Approach vent grates and press [Shift+E] to kick open with loud noise, or unlatch quietly with [E]. Turn brass boiler valve in the basement to disable pressurized steam jet.',
+    testInstructions: 'Press [C] to enter between-the-wall creeps; verify ceiling locks standing mode. Crawl beneath the Grand Hallway sub-floor trench; listen for muffled overhead Stalker footsteps. Approach vent grates and press [Shift+E] to kick open with loud noise, or unlatch quietly with [E]. Turn brass boiler valve in the basement to disable pressurized steam jet.',
   },
   {
     phase: 7,
@@ -268,7 +268,7 @@ const phaseReports = [
     phase: 8,
     title: 'PHASE 8: Advanced Stalker AI & Secondary Horror Threats (Features #21–#30)',
     status: 'COMPLETE',
-    summary: 'Architected Door Peeking & Creaking AI (#21), Fake-Out Departures (#22), Light-Switch Sabotage (#23), Wounded Blood-Trail Tracking (#24), Secondary Threat The Crawler in Act II (#25), Weeping Tailoring Mannequins (#26), Stalker Escalating Rage Phases (#27), Audio Mimicry Bait (#28), Crawl Space Trapping / Ambush Behavior (#29), and Occult Ward Sanctuary (#30).',
+    summary: 'Architected Door Peeking & Creaking AI (#21), Fake-Out Departures (#22), Light-Switch Sabotage (#23), Wounded Blood-Trail Tracking (#24), Secondary Threat The Crawler in Act II (#25), Weeping Tailoring Mannequins (#26), Stalker Escalating Rage Phases (#27), Audio Mimicry Bait (#28), Creep Trapping / Ambush Behavior (#29), and Occult Ward Sanctuary (#30).',
     files: [
       'src/game/entities/StalkerEntity.ts',
       'src/server/StalkerAI.luau',
@@ -310,7 +310,7 @@ const phaseReports = [
     phase: 11,
     title: 'PHASE 11: Comprehensive 60-Upgrade Master Overhaul (AI Director, 3D Viewmodel, Acoustics & Parity)',
     status: 'COMPLETE',
-    summary: 'Delivered all 60 upgrades across AI (Dynamic Hunt Director, room/hiding heatmap, soft LOS detection, blood-trail decals, Crawlspace Rage ambush, door bracing), Visuals (volumetric flashlight beam + dust motes, radial cookie, 3D first-person held tools, paired PBR normal/roughness maps, powered sconces, cold breath, lightning silhouette), World (landmark props, instanced trim, drop-hatches, searchable drawers, flooded crypt, Act III extraction holdout, seeded padlock codes), Gameplay (Breaker voltage minigame, hold-to-turn valve, flashbulb counter-escape, 1-5 quick-wheel, corner leaning, 8 survival perks, playable VHS player), Acoustics (zone convolution reverb, floor occlusion, 3D HRTF, lub-dub heartbeat, 3-stem adaptive music, closed captions), and UX/Engineering (diegetic HUD, 5-floor blueprint map, Continue Run, remappable keybinds, touch look pad, DossierStore, modular controllers, dynamic floor culling, Vitest smoke suite, and Rojo parity check).',
+    summary: 'Delivered all 60 upgrades across AI (Dynamic Hunt Director, room/hiding heatmap, soft LOS detection, blood-trail decals, Creep Rage ambush, door bracing), Visuals (volumetric flashlight beam + dust motes, radial cookie, 3D first-person held tools, paired PBR normal/roughness maps, powered sconces, cold breath, lightning silhouette), World (landmark props, instanced trim, drop-hatches, searchable drawers, flooded crypt, Act III extraction holdout, seeded padlock codes), Gameplay (Breaker voltage minigame, hold-to-turn valve, flashbulb counter-escape, 1-5 quick-wheel, corner leaning, 8 survival perks, playable VHS player), Acoustics (zone convolution reverb, floor occlusion, 3D HRTF, lub-dub heartbeat, 3-stem adaptive music, closed captions), and UX/Engineering (diegetic HUD, 5-floor blueprint map, Continue Run, remappable keybinds, touch look pad, DossierStore, modular controllers, dynamic floor culling, Vitest smoke suite, and Rojo parity check).',
     files: [
       'src/shared/Types.luau',
       'src/shared/GameConfig.luau',

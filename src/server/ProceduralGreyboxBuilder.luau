@@ -450,19 +450,19 @@ function ProceduralGreyboxBuilder.BuildAct1(): Model
 
     local dropChute = createPart("DropChute_Study", Vector3.new(3.5, 1.5, 3.5), CFrame.new(origin + Vector3.new(14, 1.8, 8)), Color3.fromRGB(55, 58, 62), Enum.Material.CorrodedMetal, act1Model)
     CollectionService:AddTag(dropChute, GameConfig.TAGS.DropChute)
-    addPrompt(dropChute, "Slide Down", "Crawlspace Drop Chute", "DropChute", 9)
+    addPrompt(dropChute, "Slide Down", "Creep Drop Chute", "DropChute", 9)
 
-    -- Sub-floor Crawlspace Trench Network (Y = -2.5) + Vent Grates
-    createPart("CrawlspaceFloor", Vector3.new(54, 1, 56), CFrame.new(origin + Vector3.new(0, -3.5, 0)), Color3.fromRGB(26, 20, 16), Enum.Material.Slate, act1Model)
+    -- Sub-floor Creep Trench Network (Y = -2.5) + Vent Grates
+    createPart("CreepFloor", Vector3.new(54, 1, 56), CFrame.new(origin + Vector3.new(0, -3.5, 0)), Color3.fromRGB(26, 20, 16), Enum.Material.Slate, act1Model)
     local ventDining = createPart("VentGrate_Dining", Vector3.new(3.5, 3.5, 0.5), CFrame.new(origin + Vector3.new(-15, 2.2, 13.5)), Color3.fromRGB(70, 72, 76), Enum.Material.Metal, act1Model)
     ventDining:SetAttribute("IsOpen", false)
     CollectionService:AddTag(ventDining, GameConfig.TAGS.VentGrate)
-    addPrompt(ventDining, "Unlatch / Kick", "Crawlspace Vent Grate", "VentGrate", 9)
+    addPrompt(ventDining, "Unlatch / Kick", "Creep Vent Grate", "VentGrate", 9)
 
     local ventHallway = createPart("VentGrate_Hallway", Vector3.new(3.5, 3.5, 0.5), CFrame.new(origin + Vector3.new(6, 2.2, -18.5)), Color3.fromRGB(70, 72, 76), Enum.Material.Metal, act1Model)
     ventHallway:SetAttribute("IsOpen", false)
     CollectionService:AddTag(ventHallway, GameConfig.TAGS.VentGrate)
-    addPrompt(ventHallway, "Unlatch / Kick", "Crawlspace Vent Grate", "VentGrate", 9)
+    addPrompt(ventHallway, "Unlatch / Kick", "Creep Vent Grate", "VentGrate", 9)
 
     -- Basement Steam Valve & Scalding Steam Jet
     local steamValve = createPart("SteamValve_Basement", Vector3.new(1.8, 1.8, 1.8), CFrame.new(origin + Vector3.new(12, 4.5, 26)), Color3.fromRGB(160, 45, 35), Enum.Material.CorrodedMetal, act1Model)

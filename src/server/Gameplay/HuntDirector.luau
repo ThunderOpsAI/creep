@@ -1,7 +1,7 @@
 --!strict
 --[[
     HuntDirector.luau
-    Server-authoritative pacing & encounter director for CRAWLSPACE: Appalachian Gothic Horror.
+    Server-authoritative pacing & encounter director for CREEP: Appalachian Gothic Horror.
     Architecture: Rojo Server Module (ServerScriptService.Server.Gameplay.HuntDirector)
 
     Bridges NoiseBus + ObjectiveTracker + PacingConfig:
@@ -130,7 +130,7 @@ local function resolveVentKickRemote(overrideRemote: RemoteEvent?): RemoteEvent?
     if netModule and netModule:IsA("ModuleScript") then
         local ok, net = pcall(require, netModule)
         if ok and type(net) == "table" and type((net :: any).ServerGetEvent) == "function" then
-            local okEvent, remote = pcall((net :: any).ServerGetEvent, "CrawlspaceVentKick")
+            local okEvent, remote = pcall((net :: any).ServerGetEvent, "CreepVentKick")
             if okEvent and remote then
                 return remote :: RemoteEvent
             end
@@ -159,7 +159,7 @@ local function isValidVentInstance(target: any): boolean
     return false
 end
 
-local function hasCrawlspaceVentIdentity(target: any): boolean
+local function hasCreepVentIdentity(target: any): boolean
     local requiredKey = PacingConfig.VENT_KICK.RequiredTagOrAttribute
 
     if typeof(target) == "Instance" or (type(target) == "table" and type((target :: any).GetAttribute) == "function") then
@@ -452,7 +452,7 @@ function HuntDirector.ValidateVentKick(
         }
     end
 
-    if not hasCrawlspaceVentIdentity(ventTarget) then
+    if not hasCreepVentIdentity(ventTarget) then
         return {
             Allowed = false,
             ReasonCode = "NOT_A_VENT",
@@ -569,7 +569,7 @@ function HuntDirector.ValidateVentCrawl(
         }
     end
 
-    if not hasCrawlspaceVentIdentity(ventTarget) then
+    if not hasCreepVentIdentity(ventTarget) then
         return {
             Allowed = false,
             ReasonCode = "NotAVent",

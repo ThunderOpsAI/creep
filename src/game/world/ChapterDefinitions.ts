@@ -45,7 +45,7 @@ export const CHAPTER_1_MANIFEST: ChapterManifest = {
   chapterNumber: 1,
   act: 'Act1_Appalachian',
   nextAct: 'Act2_Gothic',
-  title: 'Chapter 1: The Appalachian Crawlspace',
+  title: 'Chapter 1: The Appalachian Creep',
   introSubtitle: 'Restore generator power, unlock the cellar padlock, and escape into the crypt.',
   puzzles: [
     {
@@ -151,7 +151,7 @@ export const CHAPTER_1_MANIFEST: ChapterManifest = {
     {
       id: 'note_dining',
       title: 'Surveyor Log — Oct 14, 1974',
-      body: 'The generator keeps tripping. Someone—or something—is living in the crawlspace beneath the parlor. Check the shed for spare fuses. Code to the cellar lock is the year we broke ground: 1974.',
+      body: 'The generator keeps tripping. Someone—or something—is living in the creep beneath the parlor. Check the shed for spare fuses. Code to the cellar lock is the year we broke ground: 1974.',
       roomId: 'parlor',
     },
     {

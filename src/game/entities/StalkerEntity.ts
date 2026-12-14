@@ -443,7 +443,7 @@ export class StalkerEntity {
     this.doorBraceHoldTimer = Math.min(2.8, this.doorBraceHoldTimer + dt * 1.4);
   }
 
-  public triggerCrawlspaceAmbush(playerPos: THREE.Vector3): boolean {
+  public triggerCreepAmbush(playerPos: THREE.Vector3): boolean {
     if (this.isStunned || this.rageTier < 2) return false;
     if (this.group.position.distanceTo(playerPos) < 4.2) {
       this.isReachInGrabbing = true;
@@ -531,7 +531,7 @@ export class StalkerEntity {
 
     const distToPlayer = this.group.position.distanceTo(playerPos);
 
-    // #64 Ceiling Vent & Crawlspace Listening: if player is crouched low near Stalker without holding breath
+    // #64 Ceiling Vent & Creep Listening: if player is crouched low near Stalker without holding breath
     if (playerPos.y < this.group.position.y + 1.0 && distToPlayer < 4.5 * this.habitCrawlBoost && !isPlayerHoldingBreath && !isPlayerHiding) {
       this.torso.rotation.x = 0.32; // crouches low to listen at vent
       if (this.state === 'Patrol') {

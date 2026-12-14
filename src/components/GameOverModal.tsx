@@ -38,7 +38,7 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({ stats, onRestart, 
         {/* Newspaper Report */}
         <div className="text-xs leading-relaxed text-stone-800 mb-6">
           <p className="first-letter:text-3xl first-letter:font-bold first-letter:float-left first-letter:mr-1">
-            HARLAN COUNTY — County Coroner and State Police search units combing the damp hollows near Blackwood Estate confirmed the recovery of an abandoned brass lantern and blood-stained floorboard fragments near an open wall crawl space.
+            HARLAN COUNTY — County Coroner and State Police search units combing the damp hollows near Blackwood Estate confirmed the recovery of an abandoned brass lantern and blood-stained floorboard fragments near an open wall creep.
           </p>
           <p className="mt-2">
             "The victim attempted to take shelter within the between-the-wall studs," remarked Sheriff J. Calloway. "Dragging gouges suggest the perpetrator reached into the opening with an iron hook."
@@ -57,8 +57,8 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({ stats, onRestart, 
               <span>{stats.fusesCollected} / {stats.fusesRequired}</span>
             </div>
             <div className="flex justify-between">
-              <span>CRAWL SPACE ESCAPES:</span>
-              <span>{stats.runStats.crawlspaceEscapes}</span>
+              <span>CREEP ESCAPES:</span>
+              <span>{stats.runStats.creepEscapes}</span>
             </div>
             <div className="flex justify-between">
               <span>OFFICIAL SURVIVAL RANK:</span>

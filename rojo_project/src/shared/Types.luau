@@ -1,7 +1,7 @@
 --!strict
 --[[
     Types.luau
-    Central strict type definitions for CRAWLSPACE: Appalachian Gothic Horror.
+    Central strict type definitions for CREEP: Appalachian Gothic Horror.
     Architecture: Rojo Shared Module (ReplicatedStorage.Shared.Types)
 
     Covers:

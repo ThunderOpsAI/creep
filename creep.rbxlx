@@ -14,7 +14,7 @@
 --[[
     GameConfig.luau
     Central balancing constants and dynamic difficulty scaling logic
-    for CRAWLSPACE: Appalachian Gothic Horror.
+    for CREEP: Appalachian Gothic Horror.
     Architecture: Rojo Shared Module (ReplicatedStorage.Shared.GameConfig)
 
     Provides:
@@ -390,7 +390,7 @@ return GameConfig
           <string name="Source"><![CDATA[--!strict
 --[[
     Net.luau
-    Clean, type-safe network layer for CRAWLSPACE: Appalachian Gothic Horror.
+    Clean, type-safe network layer for CREEP: Appalachian Gothic Horror.
     Architecture: Rojo Shared Module (ReplicatedStorage.Shared.Net)
 
     Auto-bootstraps RemoteEvents & RemoteFunctions in ReplicatedStorage.GameRemotes
@@ -419,7 +419,7 @@ export type EventName =
     | "GameStateSync"
     | "SanityUpdated"
     | "BatteryUpdated"
-    | "CrawlspaceVentKick"
+    | "CreepVentKick"
     | "HoldBreath"
     | "DynamoCharge"
     | "CameraFlash"
@@ -571,7 +571,7 @@ return Net
           <string name="Source"><![CDATA[--!strict
 --[[
     Types.luau
-    Central strict type definitions for CRAWLSPACE: Appalachian Gothic Horror.
+    Central strict type definitions for CREEP: Appalachian Gothic Horror.
     Architecture: Rojo Shared Module (ReplicatedStorage.Shared.Types)
 
     Covers:
@@ -802,7 +802,7 @@ return {}
         <string name="Source"><![CDATA[--!strict
 --[[
     init.server.luau
-    Master server bootstrap for CRAWLSPACE: Appalachian Gothic Horror.
+    Master server bootstrap for CREEP: Appalachian Gothic Horror.
     Architecture: Rojo Server Entrypoint (ServerScriptService.Server.init)
 
     Orchestrates all server-authoritative subsystems in strict dependency order:
@@ -815,7 +815,7 @@ return {}
 ]]
 
 print("==================================================")
-print(" CRAWLSPACE: Appalachian Gothic Horror [SERVER]   ")
+print(" CREEP: Appalachian Gothic Horror [SERVER]   ")
 print("==================================================")
 
 local GameManager = require(script.GameManager)
@@ -850,7 +850,7 @@ print("==================================================")
 --[[
     GameManager.luau
     Phase 1: Session Management, Pod Queues & Dynamic Difficulty Scaling
-    Authoritative server loop for CRAWLSPACE: Appalachian Gothic Horror.
+    Authoritative server loop for CREEP: Appalachian Gothic Horror.
     Architecture: Rojo Server Module (ServerScriptService.Server.GameManager)
 
     Handles:
@@ -923,7 +923,7 @@ local function generatePadlockCode(): string
 end
 
 function GameManager.Init()
-    print("[GameManager] Bootstrapping CRAWLSPACE backend systems...")
+    print("[GameManager] Bootstrapping CREEP backend systems...")
 
     -- Build Greybox environment
     local lobby = ProceduralGreyboxBuilder.BuildLobby()
@@ -1332,7 +1332,7 @@ function GameManager.GetSession(): Types.GameState
 end
 
 local DataStoreService = game:GetService("DataStoreService")
-local CHECKPOINT_STORE_NAME = "CrawlspaceCheckpoints_v1"
+local CHECKPOINT_STORE_NAME = "CreepCheckpoints_v1"
 
 function GameManager.SaveCheckpoint(player: Player, checkpointData: { [string]: any }): (boolean, string?)
     local ok, err = pcall(function()
@@ -2185,19 +2185,19 @@ function ProceduralGreyboxBuilder.BuildAct1(): Model
 
     local dropChute = createPart("DropChute_Study", Vector3.new(3.5, 1.5, 3.5), CFrame.new(origin + Vector3.new(14, 1.8, 8)), Color3.fromRGB(55, 58, 62), Enum.Material.CorrodedMetal, act1Model)
     CollectionService:AddTag(dropChute, GameConfig.TAGS.DropChute)
-    addPrompt(dropChute, "Slide Down", "Crawlspace Drop Chute", "DropChute", 9)
+    addPrompt(dropChute, "Slide Down", "Creep Drop Chute", "DropChute", 9)
 
-    -- Sub-floor Crawlspace Trench Network (Y = -2.5) + Vent Grates
-    createPart("CrawlspaceFloor", Vector3.new(54, 1, 56), CFrame.new(origin + Vector3.new(0, -3.5, 0)), Color3.fromRGB(26, 20, 16), Enum.Material.Slate, act1Model)
+    -- Sub-floor Creep Trench Network (Y = -2.5) + Vent Grates
+    createPart("CreepFloor", Vector3.new(54, 1, 56), CFrame.new(origin + Vector3.new(0, -3.5, 0)), Color3.fromRGB(26, 20, 16), Enum.Material.Slate, act1Model)
     local ventDining = createPart("VentGrate_Dining", Vector3.new(3.5, 3.5, 0.5), CFrame.new(origin + Vector3.new(-15, 2.2, 13.5)), Color3.fromRGB(70, 72, 76), Enum.Material.Metal, act1Model)
     ventDining:SetAttribute("IsOpen", false)
     CollectionService:AddTag(ventDining, GameConfig.TAGS.VentGrate)
-    addPrompt(ventDining, "Unlatch / Kick", "Crawlspace Vent Grate", "VentGrate", 9)
+    addPrompt(ventDining, "Unlatch / Kick", "Creep Vent Grate", "VentGrate", 9)
 
     local ventHallway = createPart("VentGrate_Hallway", Vector3.new(3.5, 3.5, 0.5), CFrame.new(origin + Vector3.new(6, 2.2, -18.5)), Color3.fromRGB(70, 72, 76), Enum.Material.Metal, act1Model)
     ventHallway:SetAttribute("IsOpen", false)
     CollectionService:AddTag(ventHallway, GameConfig.TAGS.VentGrate)
-    addPrompt(ventHallway, "Unlatch / Kick", "Crawlspace Vent Grate", "VentGrate", 9)
+    addPrompt(ventHallway, "Unlatch / Kick", "Creep Vent Grate", "VentGrate", 9)
 
     -- Basement Steam Valve & Scalding Steam Jet
     local steamValve = createPart("SteamValve_Basement", Vector3.new(1.8, 1.8, 1.8), CFrame.new(origin + Vector3.new(12, 4.5, 26)), Color3.fromRGB(160, 45, 35), Enum.Material.CorrodedMetal, act1Model)
@@ -2695,7 +2695,7 @@ local PuzzleService = {}
 function PuzzleService.Init()
     local interactEvent = Net.ServerGetEvent("InteractRequest")
     local submitCodeEvent = Net.ServerGetEvent("SubmitPadlockCode")
-    local ventKickEvent = Net.ServerGetEvent("CrawlspaceVentKick")
+    local ventKickEvent = Net.ServerGetEvent("CreepVentKick")
 
     interactEvent.OnServerEvent:Connect(function(player, payload)
         PuzzleService.HandleInteraction(player, payload)
@@ -2714,7 +2714,7 @@ function PuzzleService.Init()
             end
             local pos = if ventTarget:IsA("BasePart") then ventTarget.Position else ventTarget:GetPivot().Position
             StalkerAI.OnNoiseDetected(pos, 32, player, "VentKick")
-            print(string.format("[PuzzleService] %s KICKED open crawl space vent grate at %s", player.Name, tostring(pos)))
+            print(string.format("[PuzzleService] %s KICKED open creep vent grate at %s", player.Name, tostring(pos)))
         end
     end)
 
@@ -2835,7 +2835,7 @@ function PuzzleService.HandleInteraction(player: Player, payload: Types.Interact
             end
         end
 
-    -- Crawlspace Vent Grate quiet unlatch (#4)
+    -- Creep Vent Grate quiet unlatch (#4)
     elseif payload.InteractionType == "VentGrate" then
         local isOpen = not (target:GetAttribute("IsOpen") == true)
         target:SetAttribute("IsOpen", isOpen)
@@ -2862,7 +2862,7 @@ function PuzzleService.HandleInteraction(player: Player, payload: Types.Interact
     elseif payload.InteractionType == "DropChute" then
         if player.Character and player.Character:FindFirstChild("HumanoidRootPart") then
             local hrp = player.Character.HumanoidRootPart :: BasePart
-            -- Teleport down to subfloor crawlspace trench
+            -- Teleport down to subfloor creep trench
             hrp.CFrame = CFrame.new(hrp.Position.X, -0.6, hrp.Position.Z)
             print(string.format("[PuzzleService] %s slid down drop chute to sub-floor trench!", player.Name))
         end
@@ -2960,7 +2960,7 @@ function PuzzleService.HandleInteraction(player: Player, payload: Types.Interact
 
     -- VHS Tape Deck (#45)
     elseif payload.InteractionType == "VHSTapeDeck" then
-        local transcript = "1974 ARCHIVE TAPE #04 - BLACKWOOD ESTATE\n\n[STATIC] ...the thing in the crawlspace listens for running feet. Cut the boiler steam, restore the breaker fuses, and read the Bible digits. If the pale wraith appears, blind it with your beam or camera flash [Q]."
+        local transcript = "1974 ARCHIVE TAPE #04 - BLACKWOOD ESTATE\n\n[STATIC] ...the thing in the creep listens for running feet. Cut the boiler steam, restore the breaker fuses, and read the Bible digits. If the pale wraith appears, blind it with your beam or camera flash [Q]."
         Net.FireClient(player, "ShowLoreNote", transcript)
         print(string.format("[PuzzleService] %s loaded recovered 1974 audio log tape", player.Name))
 
@@ -3560,8 +3560,8 @@ function StalkerAI.Step()
     -- 3. Door interaction / Peeking & Barricade Bashing (#14, #21)
     StalkerAI.HandleDoorCollisions()
 
-    -- 4. Crawlspace Reach-In Grab Check (#5)
-    StalkerAI.CheckCrawlspaceReachIn(session)
+    -- 4. Creep Reach-In Grab Check (#5)
+    StalkerAI.CheckCreepReachIn(session)
 
     -- 5. Senses check: Sight
     local visiblePlayer = StalkerAI.CheckSight(diff)
@@ -3879,7 +3879,7 @@ function StalkerAI.HandleDoorCollisions()
     end
 end
 
-function StalkerAI.CheckCrawlspaceReachIn(session: Types.GameState)
+function StalkerAI.CheckCreepReachIn(session: Types.GameState)
     if not rootPart or not humanoid then return end
 
     local CollectionService = game:GetService("CollectionService")
@@ -3887,7 +3887,7 @@ function StalkerAI.CheckCrawlspaceReachIn(session: Types.GameState)
         if vent:IsA("BasePart") then
             local ventDist = (rootPart.Position - vent.Position).Magnitude
             if ventDist <= 8.0 then
-                -- Check if any crouching player is within 4.5 studs of vent inside crawl space (#5)
+                -- Check if any crouching player is within 4.5 studs of vent inside creep (#5)
                 for _, player in ipairs(Players:GetPlayers()) do
                     local char = player.Character
                     if char and char:FindFirstChild("HumanoidRootPart") then
@@ -3971,14 +3971,14 @@ return StalkerAI
           <string name="Source"><![CDATA[--!strict
 --[[
     init.client.luau
-    Master client bootstrap for CRAWLSPACE: Appalachian Gothic Horror.
+    Master client bootstrap for CREEP: Appalachian Gothic Horror.
     Architecture: Rojo Client Entrypoint (StarterPlayerScripts.Client.init)
 
     Initializes first-person controller, flashlight, sanity FX, hiding client, HUD, and VHS Loading Screen.
 ]]
 
 print("==================================================")
-print(" CRAWLSPACE: Appalachian Gothic Horror [CLIENT]   ")
+print(" CREEP: Appalachian Gothic Horror [CLIENT]   ")
 print("==================================================")
 
 local LoadingScreen = require(script.LoadingScreen)
@@ -4086,7 +4086,7 @@ function FirstPersonController.Init()
         -- Crouch Key [C] or [LeftControl] (Blocked if ceiling lock is active)
         elseif input.KeyCode == Enum.KeyCode.C or input.KeyCode == Enum.KeyCode.LeftControl then
             if isCeilingLocked then
-                -- Cannot uncrouch under low crawlspace ceiling
+                -- Cannot uncrouch under low creep ceiling
                 isCrouching = true
             else
                 isCrouching = not isCrouching
@@ -4129,7 +4129,7 @@ function FirstPersonController.Init()
             end
             local isShiftHeld = UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) or UserInputService:IsKeyDown(Enum.KeyCode.RightShift)
             if isShiftHeld and currentHoveredObject and (currentHoveredObject:HasTag(GameConfig.TAGS.VentGrate) or (currentHoveredObject.Parent and currentHoveredObject.Parent:HasTag(GameConfig.TAGS.VentGrate))) then
-                Net.FireServer("CrawlspaceVentKick", currentHoveredObject)
+                Net.FireServer("CreepVentKick", currentHoveredObject)
             else
                 FirstPersonController.TryInteract()
             end
@@ -4247,7 +4247,7 @@ function FirstPersonController.Update(dt: number)
 
     -- Live Client HUD Telemetry Updates
     HorrorHUD.UpdateStamina(stamina)
-    HorrorHUD.SetCrawlspaceLocked(isCeilingLocked)
+    HorrorHUD.SetCreepLocked(isCeilingLocked)
     HorrorHUD.UpdateOxygen(oxygen)
 
     local dbRatio = 0.08
@@ -4628,7 +4628,7 @@ local staminaBar: Frame?
 local batteryBar: Frame?
 local oxygenBar: Frame?
 local vuNeedle: Frame?
-local crawlspaceBanner: TextLabel?
+local creepBanner: TextLabel?
 local keysLabel: TextLabel?
 local rageLabel: TextLabel?
 local promptLabel: TextLabel?
@@ -4756,7 +4756,7 @@ function HorrorHUD.Init()
     needle.Parent = vuContainer
     vuNeedle = needle
 
-    -- Crawlspace Indicator Banner (#3)
+    -- Creep Indicator Banner (#3)
     local banner = Instance.new("TextLabel")
     banner.Name = "CrawlBanner"
     banner.Size = UDim2.new(0, 260, 0, 24)
@@ -4766,10 +4766,10 @@ function HorrorHUD.Init()
     banner.TextColor3 = Color3.fromRGB(245, 158, 11)
     banner.Font = Enum.Font.SpecialElite
     banner.TextSize = 13
-    banner.Text = "[CRAWLSPACE CEILING LOCKED]"
+    banner.Text = "[CREEP CEILING LOCKED]"
     banner.Visible = false
     banner.Parent = gui
-    crawlspaceBanner = banner
+    creepBanner = banner
 
     -- Keyring & Tools Inventory HUD (#15)
     local keys = Instance.new("TextLabel")
@@ -5003,7 +5003,7 @@ function HorrorHUD.Init()
     sumTitle.TextColor3 = Color3.fromRGB(240, 200, 110)
     sumTitle.Font = Enum.Font.GothamBold
     sumTitle.TextSize = 22
-    sumTitle.Text = "ESCAPED THE CRAWLSPACE"
+    sumTitle.Text = "ESCAPED THE CREEP"
     sumTitle.Parent = sumModal
     summaryTitle = sumTitle
 
@@ -5106,9 +5106,9 @@ function HorrorHUD.UpdateDecibel(dbRatio: number)
     end
 end
 
-function HorrorHUD.SetCrawlspaceLocked(isLocked: boolean)
-    if crawlspaceBanner then
-        crawlspaceBanner.Visible = isLocked
+function HorrorHUD.SetCreepLocked(isLocked: boolean)
+    if creepBanner then
+        creepBanner.Visible = isLocked
     end
 end
 
@@ -5221,7 +5221,7 @@ function HorrorHUD.OnGameStateSync(session: Types.GameState)
 
     if summaryFrame and summaryTitle and summaryBody then
         if session.Act == "Victory" or allDowned then
-            summaryTitle.Text = if session.Act == "Victory" then "ESCAPED THE CRAWLSPACE" else "CONSUMED BY THE DARK"
+            summaryTitle.Text = if session.Act == "Victory" then "ESCAPED THE CREEP" else "CONSUMED BY THE DARK"
             summaryTitle.TextColor3 = if session.Act == "Victory" then Color3.fromRGB(110, 235, 145) else Color3.fromRGB(235, 80, 80)
             local mins = math.floor(session.ElapsedTime / 60)
             local secs = math.floor(session.ElapsedTime % 60)

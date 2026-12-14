@@ -1,5 +1,5 @@
 /**
- * Procedural Web Audio API Sound Synthesizer for CRAWLSPACE
+ * Procedural Web Audio API Sound Synthesizer for CREEP
  * Layered Horror Audio Architecture:
  * - Ambient thunderstorm & rain loop
  * - Dynamic 3D spatialized whispers (panning & filtered vocal frequencies)

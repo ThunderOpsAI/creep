@@ -1,7 +1,7 @@
 --!strict
 --[[
     MetaConfig.luau
-    Strict Luau types & definitions for CRAWLSPACE: Appalachian Gothic Horror
+    Strict Luau types & definitions for CREEP: Appalachian Gothic Horror
     meta-progression, persistence schema, daily survival quests, achievement
     badges, and ethical cosmetic / revive pass IDs.
 
@@ -115,9 +115,9 @@ export type DeveloperProductDef = {
 local MetaConfig = {}
 
 MetaConfig.SCHEMA_VERSION = 1
-MetaConfig.DATASTORE_NAME = "Crawlspace_PlayerProfiles_v1"
-MetaConfig.LEADERBOARD_ESCAPES_NAME = "Crawlspace_MostEscapes_v1"
-MetaConfig.LEADERBOARD_SPEEDRUN_NAME = "Crawlspace_FastestEscapeMs_v1"
+MetaConfig.DATASTORE_NAME = "Creep_PlayerProfiles_v1"
+MetaConfig.LEADERBOARD_ESCAPES_NAME = "Creep_MostEscapes_v1"
+MetaConfig.LEADERBOARD_SPEEDRUN_NAME = "Creep_FastestEscapeMs_v1"
 MetaConfig.MAX_DAILY_QUESTS_PER_DAY = 3
 MetaConfig.MAX_PROCESSED_RECEIPTS = 100
 MetaConfig.MIN_VALID_ESCAPE_SECONDS = 10

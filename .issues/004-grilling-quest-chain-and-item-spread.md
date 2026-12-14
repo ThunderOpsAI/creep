@@ -26,4 +26,4 @@ What is the exact multi-step main escape quest (e.g., power/fuses, wing keys/pad
   - **Sound Decoys (4)**: `Entrance Foyer` (GF, Phone), `Butcher's Kitchen` (GF, Sink), `Sitting Room` (F1, CRT TV), `Cistern & Pump Room` (B1, Steam Valve).
   - **Batteries (2)**: `Pantry` (GF), `East Service Landing` (F2).
   - **Chute (1)**: `Attic Stairwell Landing` (F3 → B1 Cistern).
-  - **Connectors/Empty (4)**: `Sub-Floor Crawlspace` (B1), `Grand Hall` (GF), `F1 Gallery Landing` (F1), `F2 Upper Landing` (F2).
+  - **Connectors/Empty (4)**: `Sub-Floor Creep` (B1), `Grand Hall` (GF), `F1 Gallery Landing` (F1), `F2 Upper Landing` (F2).

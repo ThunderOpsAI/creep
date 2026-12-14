@@ -26,7 +26,7 @@ export const RojoExportHub: React.FC<RojoExportHubProps> = ({ onClose }) => {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = 'CRAWLSPACE_Rojo_Project.json';
+    a.download = 'CREEP_Rojo_Project.json';
     a.click();
     URL.revokeObjectURL(url);
   };

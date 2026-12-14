@@ -406,6 +406,31 @@ function MetaConfig.CreateDefaultProfile(userId: number, now: number?): PlayerPr
     }
 end
 
+function MetaConfig.IsValidCosmeticId(cosmeticId: string, slot: CosmeticSlot?): boolean
+    if typeof(cosmeticId) ~= "string" or cosmeticId == "" then
+        return false
+    end
+    local def = MetaConfig.COSMETICS[cosmeticId]
+    if not def then
+        return false
+    end
+    if slot ~= nil and def.Slot ~= slot then
+        return false
+    end
+    return true
+end
+
+function MetaConfig.IsValidFlashlightSkin(skinId: string): boolean
+    return MetaConfig.IsValidCosmeticId(skinId, "FlashlightSkin")
+end
+
+function MetaConfig.IsValidBadgeId(badgeId: string): boolean
+    if typeof(badgeId) ~= "string" or badgeId == "" then
+        return false
+    end
+    return MetaConfig.ACHIEVEMENT_BADGES[badgeId] ~= nil
+end
+
 function MetaConfig.FormatEscapeTime(seconds: number): string
     if typeof(seconds) ~= "number" or seconds ~= seconds or seconds < 0 then
         return "--:--"

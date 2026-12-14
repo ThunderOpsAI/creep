@@ -311,6 +311,52 @@ function PlayerDataService.Init()
     game:BindToClose(onBindToClose)
 end
 
+function PlayerDataService.ValidateFlashlightSkinUnlock(player: Player, skinId: string): (boolean, string?)
+    if typeof(player) ~= "Instance" or not player:IsA("Player") then
+        return false, "InvalidPlayer"
+    end
+    if not MetaConfig.IsValidFlashlightSkin(skinId) then
+        return false, "InvalidFlashlightSkin"
+    end
+
+    local profile = activeProfiles[player.UserId]
+    if not profile then
+        if RunService:IsStudio() and useMockStore then
+            return skinId == MetaConfig.DEFAULT_COSMETICS.FlashlightSkin, "StudioMockProfileUnavailable"
+        end
+        return false, "ProfileNotLoaded"
+    end
+
+    if profile.UnlockedCosmetics[skinId] == true then
+        return true, nil
+    end
+
+    return false, "SkinNotUnlocked"
+end
+
+function PlayerDataService.ValidateBadgeUnlock(player: Player, badgeId: string): (boolean, string?)
+    if typeof(player) ~= "Instance" or not player:IsA("Player") then
+        return false, "InvalidPlayer"
+    end
+    if not MetaConfig.IsValidBadgeId(badgeId) then
+        return false, "InvalidBadgeId"
+    end
+
+    local profile = activeProfiles[player.UserId]
+    if not profile then
+        if RunService:IsStudio() and useMockStore then
+            return false, "StudioMockProfileUnavailable"
+        end
+        return false, "ProfileNotLoaded"
+    end
+
+    if profile.UnlockedBadges[badgeId] ~= nil then
+        return true, nil
+    end
+
+    return false, "BadgeNotUnlocked"
+end
+
 function PlayerDataService.Destroy()
     for _, conn in ipairs(connections) do
         conn:Disconnect()

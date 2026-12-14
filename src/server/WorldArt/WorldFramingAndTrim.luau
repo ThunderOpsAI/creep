@@ -573,6 +573,68 @@ local function buildAct3Framing(parent: Instance)
     createSwayingChain("MineSwayChain_E", origin + Vector3.new(16, 15.0, 11), 4.2, 3.8, 3.5, folder)
 end
 
+-- ==================== 5. WALL-SCUFF & ENVIRONMENTAL STORYTELLING ====================
+
+local function addWallScuffDetails(prefix: string, origin: Vector3, halfWidth: number, wallHeight: number, parent: Instance)
+    local scuffFolder = Instance.new("Folder")
+    scuffFolder.Name = prefix .. "_WallScuffs"
+    scuffFolder.Parent = parent
+
+    -- Darkened baseboard scuff/scrape marks along lower walls
+    local scuffColor = Color3.fromRGB(22, 19, 17)
+    local stainColor = Color3.fromRGB(28, 34, 24)
+    local scratchColor = Color3.fromRGB(48, 42, 36)
+
+    local offsets = {
+        { x = -halfWidth + 0.12, z = -14, rotY = 0, len = 6.5, h = 1.4 },
+        { x = halfWidth - 0.12, z = 8, rotY = 0, len = 5.2, h = 1.1 },
+        { x = -halfWidth + 0.12, z = 22, rotY = 0, len = 4.4, h = 1.6 },
+        { x = halfWidth - 0.12, z = -26, rotY = 0, len = 7.0, h = 1.2 },
+    }
+
+    for i, entry in ipairs(offsets) do
+        makeDecorPart(
+            string.format("%s_Scuff_%d", prefix, i),
+            Vector3.new(0.08, entry.h, entry.len),
+            CFrame.new(origin + Vector3.new(entry.x, entry.h * 0.5 + 0.25, entry.z)) * CFrame.Angles(0, entry.rotY, 0),
+            scuffColor,
+            Enum.Material.Slate,
+            scuffFolder,
+            0.35
+        )
+    end
+
+    -- Damp water-stain streaks descending from upper wall/ceiling seam
+    for i = 1, 3 do
+        local side = if i % 2 == 0 then 1 else -1
+        local zPos = -20 + i * 16
+        local streakH = 3.2 + (i % 2) * 1.4
+        makeDecorPart(
+            string.format("%s_DampStreak_%d", prefix, i),
+            Vector3.new(0.06, streakH, 1.3),
+            CFrame.new(origin + Vector3.new(side * (halfWidth - 0.1), wallHeight - streakH * 0.5 - 0.6, zPos)),
+            stainColor,
+            Enum.Material.Slate,
+            scuffFolder,
+            0.48
+        )
+    end
+
+    -- Faint claw/scrape marks near doorway height
+    for i = 1, 3 do
+        local yOff = 4.2 + i * 0.28
+        makeDecorPart(
+            string.format("%s_Scrape_%d", prefix, i),
+            Vector3.new(0.05, 0.08, 1.8),
+            CFrame.new(origin + Vector3.new(-halfWidth + 0.14, yOff, -4 + i * 0.15)) * CFrame.Angles(0.18, 0, 0),
+            scratchColor,
+            Enum.Material.Wood,
+            scuffFolder,
+            0.25
+        )
+    end
+end
+
 -- ==================== PUBLIC API ====================
 
 function WorldFramingAndTrim.BuildFraming()
@@ -592,6 +654,10 @@ function WorldFramingAndTrim.BuildFraming()
     buildAct1Framing(folder)
     buildAct2Framing(folder)
     buildAct3Framing(folder)
+
+    addWallScuffDetails("Act1", Vector3.new(0, 0, 0), 22, 14, folder)
+    addWallScuffDetails("Act2", Vector3.new(0, 0, 160), 20, 14, folder)
+    addWallScuffDetails("Act3", Vector3.new(0, 0, 320), 18, 15, folder)
 end
 
 function WorldFramingAndTrim.Init()

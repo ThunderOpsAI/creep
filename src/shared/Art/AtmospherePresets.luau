@@ -81,6 +81,22 @@ export type HuntFXState = {
     SparkColor: Color3,
 }
 
+export type PowerStatePreset = {
+    IsBlackout: boolean,
+    TransitionDuration: number,
+    BrightnessMultiplier: number,
+    ExposureOffset: number,
+    FogEndMultiplier: number,
+    FogColorTint: Color3,
+    TintColor: Color3,
+    TintBlend: number,
+    SaturationOffset: number,
+    VignetteBoost: number,
+    SurgeDuration: number,
+    SurgeBrightnessBoost: number,
+    SurgeExposureBoost: number,
+}
+
 export type AtmospherePresetBundle = {
     Id: PresetId,
     Lighting: LightingPreset,
@@ -461,6 +477,46 @@ function AtmospherePresets.GetHuntFX(huntIntensity: number): HuntFXState
         SparkRate = if intensity > 0.15 then math.floor(4 + intensity * 26) else 0,
         SparkColor = Color3.fromRGB(255, math.floor(175 - intensity * 65), math.floor(95 - intensity * 55)),
     }
+end
+
+AtmospherePresets.PowerStates = {
+    Blackout = {
+        IsBlackout = true,
+        TransitionDuration = 0.45,
+        BrightnessMultiplier = 0.14,
+        ExposureOffset = -0.85,
+        FogEndMultiplier = 0.42,
+        FogColorTint = Color3.fromRGB(10, 12, 18),
+        TintColor = Color3.fromRGB(130, 145, 175),
+        TintBlend = 0.55,
+        SaturationOffset = -0.35,
+        VignetteBoost = 0.28,
+        SurgeDuration = 0.65,
+        SurgeBrightnessBoost = -0.08,
+        SurgeExposureBoost = -0.15,
+    },
+    Restored = {
+        IsBlackout = false,
+        TransitionDuration = 1.1,
+        BrightnessMultiplier = 1.0,
+        ExposureOffset = 0.0,
+        FogEndMultiplier = 1.0,
+        FogColorTint = Color3.fromRGB(255, 232, 195),
+        TintColor = Color3.fromRGB(255, 238, 210),
+        TintBlend = 0.0,
+        SaturationOffset = 0.0,
+        VignetteBoost = 0.0,
+        SurgeDuration = 0.85,
+        SurgeBrightnessBoost = 0.35,
+        SurgeExposureBoost = 0.25,
+    },
+} :: { Blackout: PowerStatePreset, Restored: PowerStatePreset }
+
+function AtmospherePresets.GetPowerState(isBlackout: boolean): PowerStatePreset
+    if isBlackout then
+        return AtmospherePresets.PowerStates.Blackout
+    end
+    return AtmospherePresets.PowerStates.Restored
 end
 
 return AtmospherePresets

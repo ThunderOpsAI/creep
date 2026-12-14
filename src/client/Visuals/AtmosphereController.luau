@@ -24,12 +24,16 @@ local AtmosphereController = {}
 local ACT_TRANSITION_INFO = TweenInfo.new(1.5, Enum.EasingStyle.Sine, Enum.EasingDirection.Out)
 local CHASE_TRANSITION_INFO = TweenInfo.new(0.45, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 local SANITY_TRANSITION_INFO = TweenInfo.new(0.35, Enum.EasingStyle.Sine, Enum.EasingDirection.Out)
+local BLACKOUT_TRANSITION_INFO = TweenInfo.new(0.45, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+local POWER_RESTORE_TRANSITION_INFO = TweenInfo.new(1.1, Enum.EasingStyle.Sine, Enum.EasingDirection.Out)
 
 local isInitialized = false
 local currentActName: string = "Lobby"
 local currentSanityRatio: number = 1.0
 local currentChaseAlpha: number = 0.0
 local currentHuntIntensity: number = 0.0
+local isBlackoutActive: boolean = false
+local powerRestoreSurgeRemaining: number = 0.0
 local huntElapsed: number = 0.0
 local surgeTimeRemaining: number = 0.0
 local baseBrightnessTarget: number = 1.0
@@ -270,25 +274,35 @@ local function applyCompositeVisuals(tweenInfo: TweenInfo)
 
     cancelActiveTweens()
 
-    -- Lighting (Act blended with Chase, then modulated by Sanity)
+    -- Lighting (Act blended with Chase, then modulated by Sanity and Power/Blackout)
+    local powerState = AtmospherePresets.GetPowerState(isBlackoutActive)
     local lBase = basePreset.Lighting
     local lChase = chasePreset.Lighting
-    local targetFogEnd = math.max(16, lerpNumber(lBase.FogEnd, lChase.FogEnd, alpha) * (1.0 - 0.35 * insanity))
-    local targetFogStart = math.max(1, lerpNumber(lBase.FogStart, lChase.FogStart, alpha) * (1.0 - 0.4 * insanity))
+    local targetFogEnd = math.max(16, lerpNumber(lBase.FogEnd, lChase.FogEnd, alpha) * (1.0 - 0.35 * insanity) * powerState.FogEndMultiplier)
+    local targetFogStart = math.max(1, lerpNumber(lBase.FogStart, lChase.FogStart, alpha) * (1.0 - 0.4 * insanity) * powerState.FogEndMultiplier)
+    local targetBrightness = math.max(0.05, lerpNumber(lBase.Brightness, lChase.Brightness, alpha) * powerState.BrightnessMultiplier)
+    local targetExposure = lerpNumber(lBase.ExposureCompensation, lChase.ExposureCompensation, alpha) + powerState.ExposureOffset
+    local targetFogColor = lBase.FogColor:Lerp(lChase.FogColor, alpha)
+    if powerState.IsBlackout then
+        targetFogColor = targetFogColor:Lerp(powerState.FogColorTint, 0.72)
+    end
+
+    baseBrightnessTarget = targetBrightness
+    baseExposureTarget = targetExposure
 
     trackTween(Lighting, tweenInfo, {
         ClockTime = lerpNumber(lBase.ClockTime, lChase.ClockTime, alpha),
-        Brightness = lerpNumber(lBase.Brightness, lChase.Brightness, alpha),
+        Brightness = targetBrightness,
         Ambient = lBase.Ambient:Lerp(lChase.Ambient, alpha),
         OutdoorAmbient = lBase.OutdoorAmbient:Lerp(lChase.OutdoorAmbient, alpha),
         ColorShift_Top = lBase.ColorShift_Top:Lerp(lChase.ColorShift_Top, alpha),
         ColorShift_Bottom = lBase.ColorShift_Bottom:Lerp(lChase.ColorShift_Bottom, alpha),
-        FogColor = lBase.FogColor:Lerp(lChase.FogColor, alpha),
+        FogColor = targetFogColor,
         FogStart = targetFogStart,
         FogEnd = targetFogEnd,
         EnvironmentDiffuseScale = lerpNumber(lBase.EnvironmentDiffuseScale, lChase.EnvironmentDiffuseScale, alpha),
         EnvironmentSpecularScale = lerpNumber(lBase.EnvironmentSpecularScale, lChase.EnvironmentSpecularScale, alpha),
-        ExposureCompensation = lerpNumber(lBase.ExposureCompensation, lChase.ExposureCompensation, alpha),
+        ExposureCompensation = targetExposure,
     })
 
     if atmosphereInstance then
@@ -309,11 +323,14 @@ local function applyCompositeVisuals(tweenInfo: TweenInfo)
         local ccChase = chasePreset.ColorCorrection
         local blendedTint = ccBase.TintColor:Lerp(ccChase.TintColor, alpha)
         local finalTint = blendedTint:Lerp(Color3.fromRGB(185, 165, 190), insanity * 0.45)
+        if powerState.TintBlend > 0 then
+            finalTint = finalTint:Lerp(powerState.TintColor, powerState.TintBlend)
+        end
 
         trackTween(colorCorrectionInstance, tweenInfo, {
             Brightness = lerpNumber(ccBase.Brightness, ccChase.Brightness, alpha) - (0.08 * insanity),
             Contrast = lerpNumber(ccBase.Contrast, ccChase.Contrast, alpha) + (0.28 * insanity),
-            Saturation = math.clamp(lerpNumber(ccBase.Saturation, ccChase.Saturation, alpha) - (0.45 * insanity), -1, 1),
+            Saturation = math.clamp(lerpNumber(ccBase.Saturation, ccChase.Saturation, alpha) - (0.45 * insanity) + powerState.SaturationOffset, -1, 1),
             TintColor = finalTint,
         })
     end
@@ -493,9 +510,29 @@ function AtmosphereController.SetHuntIntensity(intensity: number)
     end
 end
 
+function AtmosphereController.SetBlackout(active: boolean)
+    if isBlackoutActive == active then
+        return
+    end
+    isBlackoutActive = active
+    local powerState = AtmospherePresets.GetPowerState(active)
+    powerRestoreSurgeRemaining = if not active then powerState.SurgeDuration else 0.0
+
+    if not isInitialized then
+        return
+    end
+
+    ensureLightingEffects()
+    ensureVignetteGui()
+    local transitionInfo = if active then BLACKOUT_TRANSITION_INFO else POWER_RESTORE_TRANSITION_INFO
+    applyCompositeVisuals(transitionInfo)
+end
+
 function AtmosphereController.Destroy()
     isInitialized = false
     currentHuntIntensity = 0.0
+    isBlackoutActive = false
+    powerRestoreSurgeRemaining = 0.0
     surgeTimeRemaining = 0.0
     cancelActiveTweens()
 

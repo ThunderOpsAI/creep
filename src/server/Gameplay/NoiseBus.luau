@@ -19,6 +19,10 @@ local NoiseTypes = if CoreFolder ~= nil
     then require(CoreFolder:WaitForChild("NoiseTypes"))
     else require("../../shared/Core/NoiseTypes")
 
+local PacingConfig = if CoreFolder ~= nil
+    then require(CoreFolder:WaitForChild("PacingConfig"))
+    else require("../../shared/Core/PacingConfig")
+
 export type NoiseListener = (emission: NoiseTypes.NoiseEmission) -> ()
 
 export type NoiseBusOptions = {
@@ -50,6 +54,7 @@ local attenuationConfig: NoiseTypes.AttenuationConfig = NoiseTypes.DEFAULT_ATTEN
 
 local history: { NoiseTypes.NoiseEmission } = {}
 local lastEmitByUserId: { [number]: number } = {}
+local lastDecoyByUserId: { [number]: number } = {}
 local listeners: { NoiseListener } = {}
 local connections: { RBXScriptConnection } = {}
 
@@ -198,6 +203,7 @@ function NoiseBus.Reset()
     disconnectAll()
     table.clear(history)
     table.clear(lastEmitByUserId)
+    table.clear(lastDecoyByUserId)
     table.clear(listeners)
     isInitialized = false
 end
@@ -206,6 +212,7 @@ function NoiseBus.CleanupPlayer(player: any)
     local userId = extractUserId(player)
     if userId then
         lastEmitByUserId[userId] = nil
+        lastDecoyByUserId[userId] = nil
     end
 end
 
@@ -298,6 +305,75 @@ function NoiseBus.GetRecentLoudestEvent(
     end
 
     return bestEvent, bestDb
+end
+
+function NoiseBus.ValidateAndEmitDecoy(player: any, targetPos: any): PacingConfig.DecoyValidationResult
+    local userId = extractUserId(player)
+    if not userId then
+        return {
+            Allowed = false,
+            ReasonCode = "InvalidPlayer",
+            Position = nil,
+            EffectiveDb = nil,
+        }
+    end
+
+    if not NoiseTypes.IsValidVec3Like(targetPos) then
+        return {
+            Allowed = false,
+            ReasonCode = "InvalidPosition",
+            Position = nil,
+            EffectiveDb = nil,
+        }
+    end
+
+    local posVec: NoiseTypes.Vec3Like = {
+        X = (targetPos :: NoiseTypes.Vec3Like).X,
+        Y = (targetPos :: NoiseTypes.Vec3Like).Y,
+        Z = (targetPos :: NoiseTypes.Vec3Like).Z,
+    }
+
+    local character = if typeof(player) == "Instance" or type(player) == "table" then (player :: any).Character else nil
+    if character then
+        local rootPart = if typeof(character) == "Instance"
+            then character:FindFirstChild("HumanoidRootPart")
+            else (character :: any).HumanoidRootPart
+        if rootPart and NoiseTypes.IsValidVec3Like((rootPart :: any).Position) then
+            local pPos = (rootPart :: any).Position :: NoiseTypes.Vec3Like
+            local dx = pPos.X - posVec.X
+            local dy = pPos.Y - posVec.Y
+            local dz = pPos.Z - posVec.Z
+            local dist = math.sqrt(dx * dx + dy * dy + dz * dz)
+            if dist > PacingConfig.DECOY.MaxDistanceStuds then
+                return {
+                    Allowed = false,
+                    ReasonCode = "OutOfRange",
+                    Position = posVec,
+                    EffectiveDb = nil,
+                }
+            end
+        end
+    end
+
+    local now = clockFn()
+    local lastDecoy = lastDecoyByUserId[userId]
+    if lastDecoy and (now - lastDecoy) < PacingConfig.DECOY.CooldownSeconds then
+        return {
+            Allowed = false,
+            ReasonCode = "Cooldown",
+            Position = posVec,
+            EffectiveDb = nil,
+        }
+    end
+
+    lastDecoyByUserId[userId] = now
+    local emission = NoiseBus.EmitNoise(posVec, PacingConfig.DECOY.NoiseDb, player, "Decoy")
+    return {
+        Allowed = true,
+        ReasonCode = "DecoyEmitted",
+        Position = posVec,
+        EffectiveDb = if emission then emission.BaseDb else PacingConfig.DECOY.NoiseDb,
+    }
 end
 
 function NoiseBus.IsInitialized(): boolean

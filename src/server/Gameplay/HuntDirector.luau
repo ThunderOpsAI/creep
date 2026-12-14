@@ -69,8 +69,10 @@ local ventMaxDistanceStuds = PacingConfig.VENT_KICK.MaxDistanceStuds
 local ventCooldownSeconds = PacingConfig.VENT_KICK.CooldownSeconds
 local lastEvaluatedMode: PacingConfig.StalkerBehaviorMode = "Patrol"
 local lastEvaluatedDb = 0
+local criticalNoiseCount = 0
 
 local lastVentKickByUserId: { [number]: number } = {}
+local lastVentCrawlByUserId: { [number]: number } = {}
 local connections: { RBXScriptConnection } = {}
 
 local function disconnectAll()
@@ -319,6 +321,7 @@ end
 function HuntDirector.Reset()
     disconnectAll()
     table.clear(lastVentKickByUserId)
+    table.clear(lastVentCrawlByUserId)
     clockFn = os.clock
     startTime = 0
     stageChangedTime = 0
@@ -329,6 +332,7 @@ function HuntDirector.Reset()
     ventCooldownSeconds = PacingConfig.VENT_KICK.CooldownSeconds
     lastEvaluatedMode = "Patrol"
     lastEvaluatedDb = 0
+    criticalNoiseCount = 0
     isInitialized = false
 end
 
@@ -336,7 +340,18 @@ function HuntDirector.CleanupPlayer(player: any)
     local userId = extractUserId(player)
     if userId then
         lastVentKickByUserId[userId] = nil
+        lastVentCrawlByUserId[userId] = nil
     end
+end
+
+function HuntDirector.GetAggressionLevel(): number
+    local objSnap = ObjectiveTracker.GetSnapshot()
+    return PacingConfig.ComputeAggressionLevel(
+        currentStage,
+        objSnap.FusesCompleted,
+        objSnap.SealsCompleted,
+        criticalNoiseCount
+    )
 end
 
 function HuntDirector.GetDirectorSnapshot(): PacingConfig.DirectorSnapshot
@@ -359,6 +374,7 @@ function HuntDirector.GetDirectorSnapshot(): PacingConfig.DirectorSnapshot
         IsMainEscapeReady = objSnap.IsMainEscapeReady,
         ActiveNoiseDb = lastEvaluatedDb,
         RecommendedMode = lastEvaluatedMode,
+        AggressionLevel = HuntDirector.GetAggressionLevel(),
     }
 end
 
@@ -384,6 +400,9 @@ function HuntDirector.EvaluateStalkerTarget(
     local loudestEvent, effectiveDb = NoiseBus.GetRecentLoudestEvent(stalkerPos, maxNoiseAgeSeconds)
 
     tryEscalate(objSnap.FusesCompleted, elapsed, effectiveDb)
+    if effectiveDb >= PacingConfig.STAGE_1_CRITICAL_NOISE_DB then
+        criticalNoiseCount += 1
+    end
 
     local mode = PacingConfig.ClassifyNoiseBehavior(currentStage, effectiveDb)
     lastEvaluatedMode = mode
@@ -525,6 +544,109 @@ function HuntDirector.HandleVentKickRequest(
     end
 
     NoiseBus.EmitNoise(result.Position, PacingConfig.VENT_KICK.NoiseDb, player, "VentKick")
+    return result
+end
+
+function HuntDirector.ValidateVentCrawl(
+    player: any,
+    ventTarget: any,
+    isEntering: boolean?
+): PacingConfig.VentCrawlValidationResult
+    local userId = extractUserId(player)
+    if not userId then
+        return {
+            Allowed = false,
+            ReasonCode = "InvalidPlayer",
+            Position = nil,
+        }
+    end
+
+    if not isValidVentInstance(ventTarget) then
+        return {
+            Allowed = false,
+            ReasonCode = "InvalidTarget",
+            Position = nil,
+        }
+    end
+
+    if not hasCrawlspaceVentIdentity(ventTarget) then
+        return {
+            Allowed = false,
+            ReasonCode = "NotAVent",
+            Position = nil,
+        }
+    end
+
+    local entering = if isEntering == nil then true else isEntering
+    if entering and not isVentAlreadyOpen(ventTarget) then
+        return {
+            Allowed = false,
+            ReasonCode = "VentClosed",
+            Position = nil,
+        }
+    end
+
+    local ventPos = extractVentPosition(ventTarget)
+    if not ventPos then
+        return {
+            Allowed = false,
+            ReasonCode = "InvalidVentPosition",
+            Position = nil,
+        }
+    end
+
+    local playerPos = extractPlayerPosition(player)
+    if playerPos then
+        local dx = playerPos.X - ventPos.X
+        local dy = playerPos.Y - ventPos.Y
+        local dz = playerPos.Z - ventPos.Z
+        local dist = math.sqrt(dx * dx + dy * dy + dz * dz)
+        if dist > PacingConfig.VENT_CRAWL.MaxEntryDistanceStuds then
+            return {
+                Allowed = false,
+                ReasonCode = "OutOfRange",
+                Position = ventPos,
+            }
+        end
+    end
+
+    local now = clockFn()
+    local lastCrawl = lastVentCrawlByUserId[userId]
+    if lastCrawl and (now - lastCrawl) < PacingConfig.VENT_CRAWL.CooldownSeconds then
+        return {
+            Allowed = false,
+            ReasonCode = "Cooldown",
+            Position = ventPos,
+        }
+    end
+
+    lastVentCrawlByUserId[userId] = now
+    return {
+        Allowed = true,
+        ReasonCode = "VentCrawlAllowed",
+        Position = ventPos,
+    }
+end
+
+function HuntDirector.HandleVentCrawlRequest(
+    player: any,
+    ventTarget: any,
+    isEntering: any
+): PacingConfig.VentCrawlValidationResult
+    if isEntering ~= nil and type(isEntering) ~= "boolean" then
+        return {
+            Allowed = false,
+            ReasonCode = "InvalidPayload",
+            Position = nil,
+        }
+    end
+
+    local result = HuntDirector.ValidateVentCrawl(player, ventTarget, isEntering :: boolean?)
+    if not result.Allowed or not result.Position then
+        return result
+    end
+
+    NoiseBus.EmitNoise(result.Position, PacingConfig.VENT_CRAWL.NoiseDb, player, "VentCrawl")
     return result
 end
 

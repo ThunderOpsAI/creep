@@ -44,6 +44,10 @@ local staminaFill: Frame? = nil
 local sanityFill: Frame? = nil
 local batteryFill: Frame? = nil
 
+local toastFrame: Frame? = nil
+local toastLabel: TextLabel? = nil
+local toastGeneration = 0
+
 local isCollapsed = false
 local connections: { RBXScriptConnection } = {}
 local activeTweens: { Tween } = {}
@@ -439,6 +443,92 @@ function ObjectivePanelUI.Init(parentGui: Instance?)
 			ObjectivePanelUI.Destroy()
 		end
 	end))
+
+	-- Compact mobile-safe completion toast anchored to top-center (never blocks center viewport)
+	local toast = Instance.new("Frame")
+	toast.Name = "CompletionToast"
+	toast.AnchorPoint = Vector2.new(0.5, 0)
+	toast.Position = UDim2.new(0.5, 0, 0, 12)
+	toast.Size = UDim2.new(0.42, 0, 0, 36)
+	toast.BackgroundColor3 = COLORS.Header
+	toast.BackgroundTransparency = 0.08
+	toast.BorderSizePixel = 0
+	toast.Visible = false
+	toast.ZIndex = 10
+	toast.Parent = gui
+	createCorner(toast, 8)
+	createStroke(toast, COLORS.TextDone, 1.5)
+
+	local toastSizeConstraint = Instance.new("UISizeConstraint")
+	toastSizeConstraint.MinSize = Vector2.new(180, 32)
+	toastSizeConstraint.MaxSize = Vector2.new(300, 42)
+	toastSizeConstraint.Parent = toast
+
+	local toastPad = Instance.new("UIPadding")
+	toastPad.PaddingLeft = UDim.new(0, 10)
+	toastPad.PaddingRight = UDim.new(0, 10)
+	toastPad.Parent = toast
+
+	local tLabel = Instance.new("TextLabel")
+	tLabel.Name = "ToastLabel"
+	tLabel.Size = UDim2.new(1, 0, 1, 0)
+	tLabel.BackgroundTransparency = 1
+	tLabel.Font = Enum.Font.GothamBold
+	tLabel.Text = ""
+	tLabel.TextColor3 = COLORS.TextDone
+	tLabel.TextScaled = true
+	tLabel.TextXAlignment = Enum.TextXAlignment.Center
+	tLabel.TextTruncate = Enum.TextTruncate.AtEnd
+	tLabel.ZIndex = 11
+	tLabel.Parent = toast
+	createTextConstraint(tLabel, 11, 14)
+
+	toastFrame = toast
+	toastLabel = tLabel
+end
+
+function ObjectivePanelUI.ShowCompletionToast(objectiveText: string, durationSeconds: number?)
+	if not screenGui then
+		ObjectivePanelUI.Init()
+	end
+	local toast = toastFrame
+	local label = toastLabel
+	if not toast or not label then
+		return
+	end
+
+	toastGeneration += 1
+	local myGen = toastGeneration
+
+	label.Text = "COMPLETED: " .. objectiveText
+	toast.Position = UDim2.new(0.5, 0, 0, -44)
+	toast.Visible = true
+	trackTween(TweenService:Create(
+		toast,
+		TweenInfo.new(0.22, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+		{ Position = UDim2.new(0.5, 0, 0, 12) }
+	))
+
+	local holdTime = math.clamp(durationSeconds or 2.8, 0.8, 10)
+	task.delay(holdTime, function()
+		if toastGeneration ~= myGen or not toastFrame or not toastFrame.Parent then
+			return
+		end
+		local hideTween = TweenService:Create(
+			toastFrame,
+			TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
+			{ Position = UDim2.new(0.5, 0, 0, -44) }
+		)
+		local hideConn: RBXScriptConnection
+		hideConn = hideTween.Completed:Connect(function()
+			hideConn:Disconnect()
+			if toastGeneration == myGen and toastFrame then
+				toastFrame.Visible = false
+			end
+		end)
+		table.insert(connections, hideConn)
+		trackTween(hideTween)
+	end)
 end
 
 function ObjectivePanelUI.Destroy()
@@ -467,6 +557,9 @@ function ObjectivePanelUI.Destroy()
 	staminaFill = nil
 	sanityFill = nil
 	batteryFill = nil
+	toastFrame = nil
+	toastLabel = nil
+	toastGeneration += 1
 	isCollapsed = false
 end
 

@@ -25,6 +25,8 @@ local DEFAULT_BREATH_ID = "rbxassetid://9113870420"
 local isInitialized = false
 local isSprintingState = false
 local tensionLevel = 0 -- 0..1
+local proximityTension = 0 -- 0..1 driven by monster distance curve
+local DEFAULT_PROXIMITY_RANGE = 60
 
 local shakeIntensity = 0
 local shakeDuration = 0
@@ -57,6 +59,10 @@ local function trackTween(tween: Tween): Tween
 	return tween
 end
 
+local function getEffectiveTension(): number
+	return math.clamp(math.max(tensionLevel, proximityTension, if isSprintingState then 0.35 else 0), 0, 1)
+end
+
 local function triggerPulseBeat()
 	local hb = heartbeatSound
 	local br = breathSound
@@ -65,7 +71,7 @@ local function triggerPulseBeat()
 		return
 	end
 
-	local effectiveTension = math.clamp(math.max(tensionLevel, if isSprintingState then 0.35 else 0), 0, 1)
+	local effectiveTension = getEffectiveTension()
 	if effectiveTension <= 0.05 then
 		return
 	end
@@ -144,6 +150,15 @@ local function onRenderStep(dt: number)
 		sprintBobTimer = 0
 	end
 
+	-- Proximity dread micro-tremor curve when danger is close
+	if proximityTension > 0.08 then
+		local tremorMag = math.pow(proximityTension, 1.5) * 0.22
+		local tx = (math.random() * 2 - 1) * tremorMag * 0.03
+		local ty = (math.random() * 2 - 1) * tremorMag * 0.03
+		local tz = (math.random() * 2 - 1) * tremorMag * 0.04
+		offsetCFrame = offsetCFrame * CFrame.Angles(tx, ty, tz)
+	end
+
 	if offsetCFrame ~= CFrame.identity then
 		camera.CFrame = camera.CFrame * offsetCFrame
 	end
@@ -156,7 +171,7 @@ local function onRenderStep(dt: number)
 end
 
 local function onHeartbeat(dt: number)
-	local effectiveTension = math.clamp(math.max(tensionLevel, if isSprintingState then 0.35 else 0), 0, 1)
+	local effectiveTension = getEffectiveTension()
 	if effectiveTension <= 0.05 then
 		pulseTimer = 0
 		return
@@ -260,6 +275,17 @@ end
 
 function CameraAndAudioFeel.SetTensionLevel(level: number)
 	tensionLevel = math.clamp(level, 0, 1)
+end
+
+function CameraAndAudioFeel.SetProximityDanger(distance: number, maxRange: number?)
+	local range = if maxRange and maxRange > 0 then maxRange else DEFAULT_PROXIMITY_RANGE
+	local linear = 1 - math.clamp(distance / range, 0, 1)
+	-- Quadratic proximity curve for escalating heartbeat and camera tremor
+	proximityTension = linear * linear
+end
+
+function CameraAndAudioFeel.ClearProximityDanger()
+	proximityTension = 0
 end
 
 function CameraAndAudioFeel.PlaySpatialSFX(soundId: string, worldPos: Vector3, volume: number?)

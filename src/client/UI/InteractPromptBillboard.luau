@@ -21,6 +21,7 @@ export type PromptOptions = {
 	Category: InteractCategory?,
 	MaxDistance: number?,
 	StudsOffset: Vector3?,
+	DangerLevel: number?,
 }
 
 export type PromptHandle = {
@@ -28,6 +29,7 @@ export type PromptHandle = {
 	SetEnabled: (self: PromptHandle, enabled: boolean) -> (),
 	SetActionText: (self: PromptHandle, text: string) -> (),
 	SetKeyText: (self: PromptHandle, keyText: string) -> (),
+	SetDangerLevel: (self: PromptHandle, level: number) -> (),
 	Destroy: (self: PromptHandle) -> (),
 }
 
@@ -40,6 +42,8 @@ type PromptInternal = PromptHandle & {
 	_actionLabel: TextLabel,
 	_adornee: BasePart | Attachment,
 	_maxDistance: number,
+	_baseAccentColor: Color3,
+	_dangerLevel: number,
 	_enabled: boolean,
 	_visible: boolean,
 	_destroyed: boolean,
@@ -52,6 +56,7 @@ local InteractPromptBillboard = {}
 local LOCAL_PLAYER = Players.LocalPlayer
 local DEFAULT_MAX_DISTANCE = 14
 local FADE_TIME = 0.16
+local DANGER_TELEGRAPH_COLOR = Color3.fromRGB(228, 56, 56)
 
 local CATEGORY_COLORS: { [InteractCategory]: Color3 } = {
 	Fuse = Color3.fromRGB(228, 178, 68),
@@ -194,6 +199,12 @@ local function ensureLoopRunning()
 					prompt._visible = shouldShow
 					applyFade(prompt, shouldShow)
 				end
+				if prompt._visible and prompt._dangerLevel > 0.01 then
+					local pulse = 0.5 + 0.5 * math.sin(os.clock() * (4 + prompt._dangerLevel * 8))
+					local blend = math.clamp(prompt._dangerLevel * (0.45 + 0.55 * pulse), 0, 1)
+					prompt._stroke.Color = prompt._baseAccentColor:Lerp(DANGER_TELEGRAPH_COLOR, blend)
+					prompt._stroke.Thickness = 1.6 + 1.8 * prompt._dangerLevel * pulse
+				end
 			end
 		end
 	end)
@@ -307,6 +318,8 @@ function InteractPromptBillboard.new(options: PromptOptions): PromptHandle
 		_actionLabel = actionLabel,
 		_adornee = options.Adornee,
 		_maxDistance = maxDistance,
+		_baseAccentColor = accentColor,
+		_dangerLevel = math.clamp(options.DangerLevel or 0, 0, 1),
 		_enabled = true,
 		_visible = false,
 		_destroyed = false,
@@ -348,6 +361,18 @@ function InteractPromptBillboard.new(options: PromptOptions): PromptHandle
 			local internal = self :: PromptInternal
 			if not internal._destroyed then
 				internal._keyLabel.Text = newKeyText
+			end
+		end,
+
+		SetDangerLevel = function(self: PromptHandle, level: number)
+			local internal = self :: PromptInternal
+			if internal._destroyed then
+				return
+			end
+			internal._dangerLevel = math.clamp(level, 0, 1)
+			if internal._dangerLevel <= 0.01 then
+				internal._stroke.Color = internal._baseAccentColor
+				internal._stroke.Thickness = 1.6
 			end
 		end,
 

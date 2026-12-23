@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { HorrorEngine, GrabMinigameType } from './game/HorrorEngine';
 import { GameStats, HideStyle, INITIAL_GAME_STATE, LevelAct, SurvivalPerk } from './game/systems/GameState';
+import { GameConfig } from './game/config/GameConfig';
 import { InteractiveObject } from './game/world/LevelBuilder';
 import { HorrorHUD } from './components/HorrorHUD';
 import { LoadingScreen } from './components/LoadingScreen';
@@ -351,7 +352,7 @@ export default function App() {
       {activeGrabMinigame && currentAct !== 'GameOver' && currentAct !== 'Victory' && (
         <GrabEscapeModal
           minigameType={activeGrabMinigame}
-          flashBulbs={stats.cameraFlashBulbs}
+          flashBulbs={GameConfig.WEAPONS_ENABLED ? stats.cameraFlashBulbs : 0}
           onFlashbulbCounter={() => {
             setActiveGrabMinigame(null);
             engineRef.current?.useFlashbulbCounterEscape();

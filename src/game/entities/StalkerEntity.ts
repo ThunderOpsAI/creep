@@ -561,8 +561,9 @@ export class StalkerEntity {
       }
     }
 
-    // 2. Focused Tight-Spotlight Blinding Only (requires tight beam mode at mid-range + 15s cooldown so default lantern never passively auto-stuns a charging Stalker!)
+    // 2. Focused Tight-Spotlight Blinding Only (gated behind WEAPONS_ENABLED)
     if (
+      GameConfig.WEAPONS_ENABLED &&
       chapter !== 2 &&
       isFlashlightOn &&
       !isPlayerHiding &&

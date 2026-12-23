@@ -10,6 +10,7 @@ import { StalkerEntity } from './entities/StalkerEntity';
 import { GhostHallucinationManager } from './entities/GhostEntity';
 import { GameStats, HideStyle, INITIAL_GAME_STATE, LevelAct } from './systems/GameState';
 import { GameConfig } from './config/GameConfig';
+import { NoiseSystem } from './systems/NoiseSystem';
 import { InputSystem } from './systems/InputSystem';
 import { RenderSystem } from './systems/RenderSystem';
 import { CollisionSystem } from './systems/CollisionSystem';
@@ -439,8 +440,10 @@ export class HorrorEngine {
   private isSprinting: boolean = false;
   public isCrouching: boolean = false;
   private noiseSpikeDb: number = 0;
+  private noiseSystem: NoiseSystem = new NoiseSystem();
 
   private emitNoise(pos: THREE.Vector3, radius: number, spikeDb?: number) {
+    this.noiseSystem.emit('custom', pos, radius);
     this.stalker.notifyNoise(pos, radius, this.camera.position);
     const db = spikeDb ?? Math.min(100, Math.round(radius * 2.5));
     if (db > this.noiseSpikeDb) {
@@ -726,8 +729,8 @@ export class HorrorEngine {
         this.barricadeDoor();
       }
 
-      // Key [G] - Stun Flare
-      if (e.code === 'KeyG') {
+      // Key [G] - Stun Flare (gated behind WEAPONS_ENABLED)
+      if (e.code === 'KeyG' && GameConfig.WEAPONS_ENABLED) {
         this.useStunFlare();
       }
 
@@ -830,6 +833,7 @@ export class HorrorEngine {
   }
 
   public useStunFlare() {
+    if (!GameConfig.WEAPONS_ENABLED) return;
     if (this.stats.flaresCount <= 0) return;
 
     this.stats.flaresCount--;
@@ -894,16 +898,20 @@ export class HorrorEngine {
       flash.dispose();
     }, 280);
 
-    const distToStalker = this.camera.position.distanceTo(this.stalker.group.position);
-    this.camera.getWorldDirection(_rayDir);
-    if (distToStalker < 24) {
-      const toStalker = new THREE.Vector3().subVectors(this.stalker.group.position, this.camera.position).normalize();
-      if (_rayDir.dot(toStalker) > 0.35) {
-        this.stalker.stun(4.0);
+    if (GameConfig.WEAPONS_ENABLED) {
+      const distToStalker = this.camera.position.distanceTo(this.stalker.group.position);
+      this.camera.getWorldDirection(_rayDir);
+      if (distToStalker < 24) {
+        const toStalker = new THREE.Vector3().subVectors(this.stalker.group.position, this.camera.position).normalize();
+        if (_rayDir.dot(toStalker) > 0.35) {
+          this.stalker.stun(4.0);
+        }
       }
-    }
-    if (this.ghostManager.scatterAllOnFlash() > 0) {
-      this.soundSynth.playGhostVanish(0);
+      if (this.ghostManager.scatterAllOnFlash() > 0) {
+        this.soundSynth.playGhostVanish(0);
+      }
+    } else {
+      this.camera.getWorldDirection(_rayDir);
     }
 
     // #99 Photo Evidence Side-Quest capture check
@@ -1089,6 +1097,7 @@ export class HorrorEngine {
   }
 
   public useFlashbulbCounterEscape(): boolean {
+    if (!GameConfig.WEAPONS_ENABLED) return false;
     if (!this.stats.isGrabbed || this.stats.cameraFlashBulbs <= 0) return false;
     this.stats.cameraFlashBulbs--;
     this.cameraFlashTimer = 0.25;
@@ -1520,7 +1529,7 @@ export class HorrorEngine {
         if (this.onPromptChange) {
           this.onPromptChange(`Installed D-Cell Battery (+50% Power · ${Math.round(this.stats.battery)}%)`, null);
         }
-      } else if (itemType === 'Flare') {
+      } else if (itemType === 'Flare' && GameConfig.WEAPONS_ENABLED) {
         this.stats.flaresCount++;
         this.scene.remove(obj.mesh);
         this.interactiveObjects = this.interactiveObjects.filter((o) => o.id !== obj.id);
@@ -1546,7 +1555,9 @@ export class HorrorEngine {
           return;
         }
         this.activeChapterSession?.puzzles.completeStep(obj.id);
-        this.stats.flaresCount++;
+        if (GameConfig.WEAPONS_ENABLED) {
+          this.stats.flaresCount++;
+        }
         this.stats.battery = Math.min(100, this.stats.battery + 50);
         this.scene.remove(obj.mesh);
         this.interactiveObjects = this.interactiveObjects.filter((o) => o.id !== obj.id);
@@ -2845,13 +2856,31 @@ export class HorrorEngine {
     }
 
     // Analog VU Decibel Noise Meter (#48)
+    this.noiseSystem.update(dt);
     this.noiseSpikeDb = Math.max(0, this.noiseSpikeDb - 45 * dt);
     let decibels = 10;
-    if (this.keys['KeyR']) decibels = 60;
-    else if (this.isSprinting) decibels = 92;
-    else if (this.isCrouching) decibels = 18;
-    else if (_moveDir.lengthSq() > 0.001) decibels = 42;
+    let currentNoiseRadius: number = GameConfig.NOISE.CROUCH_RADIUS;
+    if (this.keys['KeyR']) {
+      decibels = 60;
+      currentNoiseRadius = GameConfig.NOISE.FLASHLIGHT_CLICK_RADIUS;
+    } else if (this.isSprinting) {
+      decibels = 92;
+      currentNoiseRadius = GameConfig.NOISE.SPRINT_RADIUS;
+    } else if (this.isCrouching) {
+      decibels = 18;
+      currentNoiseRadius = GameConfig.NOISE.CROUCH_RADIUS;
+    } else if (_moveDir.lengthSq() > 0.001) {
+      decibels = 42;
+      currentNoiseRadius = GameConfig.NOISE.WALK_RADIUS;
+    }
     this.stats.noiseLevelDb = Math.max(decibels, Math.round(this.noiseSpikeDb));
+    const effectiveHearingRadius = NoiseSystem.getAttenuatedRadius(
+      this.camera.position.y,
+      this.stalker.group.position.y,
+      Math.max(currentNoiseRadius, this.noiseSpikeDb / 2.5)
+    );
+    this.stats.monsterCanHear =
+      this.camera.position.distanceTo(this.stalker.group.position) <= effectiveHearingRadius;
 
     // Camera Orientation (single YXZ Euler including damped lean roll — prevents XYZ gimbal flip glitch!)
     const euler = new THREE.Euler(this.pitch, this.yaw, this.cameraRoll, 'YXZ');

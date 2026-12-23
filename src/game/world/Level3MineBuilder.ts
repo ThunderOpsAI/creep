@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { ProceduralTextures } from '../textures/ProceduralTextures';
 import { InteractiveObject, HazardZone, CreepZone } from './LevelBuilder';
+import { GameConfig } from '../config/GameConfig';
 
 export function createBatteryPackMesh(): THREE.Group {
   const group = new THREE.Group();
@@ -392,22 +393,24 @@ export function buildLevel3AbyssalMine(
     extraData: { itemType: 'Battery' },
   });
 
-  // Stun Flare in Pump Room
-  const flarePump = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.12, 0.12, 0.75, 10),
-    new THREE.MeshStandardMaterial({ color: 0xd90429, metalness: 0.5, roughness: 0.3 })
-  );
-  flarePump.position.set(-12.0, Y_FLOOR + 0.4, -121);
-  scene.add(flarePump);
-  interactives.push({
-    id: 'flare_l3_pump',
-    name: 'Military Phosphor Flare',
-    type: 'ItemPickup',
-    position: new THREE.Vector3(-12.0, Y_FLOOR + 0.4, -121),
-    mesh: flarePump,
-    promptText: 'Pick Up Stun Flare [E]',
-    extraData: { itemType: 'Flare' },
-  });
+  // Stun Flare in Pump Room (gated behind WEAPONS_ENABLED)
+  if (GameConfig.WEAPONS_ENABLED) {
+    const flarePump = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.12, 0.12, 0.75, 10),
+      new THREE.MeshStandardMaterial({ color: 0xd90429, metalness: 0.5, roughness: 0.3 })
+    );
+    flarePump.position.set(-12.0, Y_FLOOR + 0.4, -121);
+    scene.add(flarePump);
+    interactives.push({
+      id: 'flare_l3_pump',
+      name: 'Military Phosphor Flare',
+      type: 'ItemPickup',
+      position: new THREE.Vector3(-12.0, Y_FLOOR + 0.4, -121),
+      mesh: flarePump,
+      promptText: 'Pick Up Stun Flare [E]',
+      extraData: { itemType: 'Flare' },
+    });
+  }
 
   // Abyssal Power Relay #1
   const relay1 = createRelayConsoleMesh(metalMat);

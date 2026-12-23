@@ -1,5 +1,6 @@
 import React from 'react';
 import { GameStats, HideStyle, LevelAct, QuickToolSlot } from '../game/systems/GameState';
+import { GameConfig } from '../game/config/GameConfig';
 import {
   Volume2,
   VolumeX,
@@ -395,13 +396,26 @@ export const HorrorHUD: React.FC<HorrorHUDProps> = ({
 
             <div className="w-px h-3 bg-stone-800" />
 
-            {/* Compact Sound Level Bar */}
-            <div className="flex items-center gap-1.5" title="Sound Level">
-              <span className="text-[9px] uppercase text-stone-500">dB</span>
-              <div className="w-12 h-1.5 bg-stone-900 rounded-full overflow-hidden">
+            {/* Live Noise Meter (flashes when monster can hear you) */}
+            <div
+              className={`flex items-center gap-1.5 px-1.5 py-0.5 rounded transition-colors ${
+                stats.monsterCanHear
+                  ? 'bg-red-950/80 border border-red-500/70 animate-pulse'
+                  : ''
+              }`}
+              title={stats.monsterCanHear ? 'MONSTER CAN HEAR YOU' : 'Noise Meter'}
+            >
+              <span className={`text-[9px] uppercase font-bold ${stats.monsterCanHear ? 'text-red-400' : 'text-stone-500'}`}>
+                {stats.monsterCanHear ? 'HEARD!' : 'NOISE'}
+              </span>
+              <div className="w-14 h-1.5 bg-stone-900 rounded-full overflow-hidden">
                 <div
                   className={`h-full transition-all duration-100 ${
-                    noisePct > 65 ? 'bg-red-500' : noisePct > 35 ? 'bg-amber-400' : 'bg-emerald-500/80'
+                    stats.monsterCanHear || noisePct > 65
+                      ? 'bg-red-500'
+                      : noisePct > 35
+                        ? 'bg-amber-400'
+                        : 'bg-emerald-500/80'
                   }`}
                   style={{ width: `${noisePct}%` }}
                 />
@@ -639,7 +653,7 @@ export const HorrorHUD: React.FC<HorrorHUDProps> = ({
         <div className="bg-black/65 border border-stone-800/80 rounded px-3 py-2 font-mono text-[10px] text-stone-300 flex items-center gap-2.5 flex-wrap justify-end max-w-xs">
           {stats.cameraFlashBulbs > 0 && <span>[Q] Flash {stats.cameraFlashBulbs}</span>}
           {stats.throwableBottles > 0 && <span>[T] Bottle {stats.throwableBottles}</span>}
-          {stats.flaresCount > 0 && (
+          {GameConfig.WEAPONS_ENABLED && stats.flaresCount > 0 && (
             <span className="text-red-300 flex items-center gap-0.5">
               <Flame className="w-3 h-3" /> [G] {stats.flaresCount}
             </span>
@@ -649,7 +663,7 @@ export const HorrorHUD: React.FC<HorrorHUDProps> = ({
           {stats.isZippoOn && <span className="text-amber-300">Zippo [L]</span>}
           {stats.cameraFlashBulbs === 0 &&
             stats.throwableBottles === 0 &&
-            stats.flaresCount === 0 &&
+            (!GameConfig.WEAPONS_ENABLED || stats.flaresCount === 0) &&
             stats.laudanumVials === 0 &&
             stats.bandagesCount === 0 && <span className="text-stone-500">[C] Crouch · [ESC] Menu</span>}
         </div>

@@ -1,11 +1,11 @@
 /**
  * GameConfig.ts
- * Central balancing constants for CREEP (Web version),
- * mirroring src/shared/GameConfig.luau for behavioral consistency.
+ * Central balancing constants for CREEP (Web version).
  */
 
 export const GameConfig = {
   VERSION: '1.0.0',
+  WEAPONS_ENABLED: false,
 
   PLAYER: {
     BASE_WALK_SPEED: 4.5,       // m/s (mirrors 12 studs/s)
@@ -31,11 +31,17 @@ export const GameConfig = {
   },
 
   NOISE: {
-    WALK_RADIUS: 4.0,
-    SPRINT_RADIUS: 14.0,
-    CROUCH_RADIUS: 1.5,
+    CROUCH_RADIUS: 0.4,            // near zero (silent)
+    WALK_RADIUS: 4.5,              // quiet
+    SPRINT_RADIUS: 15.0,           // loud
     FLASHLIGHT_CLICK_RADIUS: 5.0,
-    DOOR_INTERACT_RADIUS: 8.0,
+    DOOR_INTERACT_RADIUS: 9.0,     // noisy
+    DRAWER_INTERACT_RADIUS: 7.5,   // noisy
+    LOCKPICK_FAIL_RADIUS: 12.0,    // noisy
+    PADLOCK_FAIL_RADIUS: 12.0,     // noisy
+    BREAKER_TOGGLE_RADIUS: 11.0,   // noisy
+    BOTTLE_THROW_RADIUS: 22.0,     // loud at landing point
+    BREATH_RELEASE_RADIUS: 3.5,    // small noise on breath release
   },
 
   SANITY_DECAY_RATES: {

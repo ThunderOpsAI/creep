@@ -6,6 +6,7 @@ import { CHAPTER_PALETTES, createStandardMaterial } from './LevelMaterials';
 import { buildInstancedProps } from './InstancedPropBuilder';
 import { EstateBuilder } from './EstateBuilder';
 import type { StairRamp } from '../systems/CollisionSystem';
+import { GameConfig } from '../config/GameConfig';
 
 export type InteractiveType =
   | 'Door'
@@ -445,23 +446,25 @@ export class LevelBuilder {
     scene.add(brazierLight);
     lights.push(brazierLight);
 
-    // Stun Flare Item in Crypt
-    const flareMesh = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.12, 0.12, 0.8, 12),
-      new THREE.MeshStandardMaterial({ color: 0xd90429, metalness: 0.5, roughness: 0.3 })
-    );
-    flareMesh.position.set(-3, -4.7, -48);
-    scene.add(flareMesh);
+    // Stun Flare Item in Crypt (gated behind WEAPONS_ENABLED)
+    if (GameConfig.WEAPONS_ENABLED) {
+      const flareMesh = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.12, 0.12, 0.8, 12),
+        new THREE.MeshStandardMaterial({ color: 0xd90429, metalness: 0.5, roughness: 0.3 })
+      );
+      flareMesh.position.set(-3, -4.7, -48);
+      scene.add(flareMesh);
 
-    interactives.push({
-      id: 'flare_crypt',
-      name: 'Military Phosphor Flare',
-      type: 'ItemPickup',
-      position: new THREE.Vector3(-3, -4.7, -48),
-      mesh: flareMesh,
-      promptText: 'Pick Up Stun Flare [E] (Press [G] to Stun Stalker)',
-      extraData: { itemType: 'Flare' },
-    });
+      interactives.push({
+        id: 'flare_crypt',
+        name: 'Military Phosphor Flare',
+        type: 'ItemPickup',
+        position: new THREE.Vector3(-3, -4.7, -48),
+        mesh: flareMesh,
+        promptText: 'Pick Up Stun Flare [E] (Press [G] to Stun Stalker)',
+        extraData: { itemType: 'Flare' },
+      });
+    }
 
     // 4 Ritual Seals
     const sealPositions = [

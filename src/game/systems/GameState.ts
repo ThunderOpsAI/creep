@@ -178,6 +178,7 @@ export interface GameStats {
     doppelgangerPhantom?: boolean;
   };
   noiseLevelDb: number;
+  monsterCanHear: boolean;
   heartRateBpm: number;
   stalkerDistance: number;
   stalkerProximity: number;
@@ -355,6 +356,7 @@ export const INITIAL_GAME_STATE: GameStats = {
     doppelgangerPhantom: false,
   },
   noiseLevelDb: 0,
+  monsterCanHear: false,
   heartRateBpm: 65,
   stalkerDistance: 999,
   stalkerProximity: 0,

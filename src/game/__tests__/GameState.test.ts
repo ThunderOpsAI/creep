@@ -6,7 +6,8 @@ describe('GameConfig & Player Resource Rules', () => {
     // Pure config & state invariants
   });
 
-  it('mirrors Luau GameConfig constants', () => {
+  it('defines core GameConfig constants and disables weapons by default', () => {
+    expect(GameConfig.WEAPONS_ENABLED).toBe(false);
     expect(GameConfig.PLAYER.STAMINA_MAX).toBe(100);
     expect(GameConfig.PLAYER.SANITY_MAX).toBe(100);
     expect(GameConfig.PLAYER.BATTERY_MAX).toBe(100);

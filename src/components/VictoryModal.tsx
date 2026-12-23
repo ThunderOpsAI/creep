@@ -7,10 +7,9 @@ import { RunReplayMap } from './RunReplayMap';
 interface VictoryModalProps {
   stats: GameStats;
   onRestart: () => void;
-  onOpenRojoHub: () => void;
 }
 
-export const VictoryModal: React.FC<VictoryModalProps> = ({ stats, onRestart, onOpenRojoHub }) => {
+export const VictoryModal: React.FC<VictoryModalProps> = ({ stats, onRestart }) => {
   const rank = stats.runStats.finalRank || 'A';
   const dossier = DossierStore.load();
   const stealthRating =
@@ -154,13 +153,6 @@ export const VictoryModal: React.FC<VictoryModalProps> = ({ stats, onRestart, on
           >
             <RotateCcw className="w-4 h-4" />
             <span>Return to Safe House</span>
-          </button>
-          <button
-            onClick={onOpenRojoHub}
-            className="py-3 px-4 bg-stone-300 hover:bg-stone-400 text-stone-900 border border-stone-500 rounded transition-colors flex items-center gap-1.5"
-          >
-            <BookOpen className="w-3.5 h-3.5" />
-            <span>Rojo Architecture</span>
           </button>
         </div>
       </div>

@@ -7,7 +7,6 @@ import { LoadingScreen } from './components/LoadingScreen';
 import { TitleScreen } from './components/TitleScreen';
 import { PadlockModal } from './components/PadlockModal';
 import { LoreNoteModal } from './components/LoreNoteModal';
-import { RojoExportHub } from './components/RojoExportHub';
 import { GameOverModal } from './components/GameOverModal';
 import { VictoryModal } from './components/VictoryModal';
 import { GrabEscapeModal } from './components/GrabEscapeModal';
@@ -39,7 +38,6 @@ export default function App() {
 
   const [showLoadingScreen, setShowLoadingScreen] = useState<boolean>(true);
   const [showTitleScreen, setShowTitleScreen] = useState<boolean>(true);
-  const [showRojoHub, setShowRojoHub] = useState<boolean>(false);
   const [activeLoreNote, setActiveLoreNote] = useState<{ title: string; body: string } | null>(null);
   const [showPadlockModal, setShowPadlockModal] = useState<boolean>(false);
   const [showBreakerModal, setShowBreakerModal] = useState<boolean>(false);
@@ -264,7 +262,6 @@ export default function App() {
           onStartCoop={handleStartCoop}
           onContinueCheckpoint={handleContinueCheckpoint}
           hasCheckpoint={hasCheckpoint}
-          onOpenRojoHub={() => setShowRojoHub(true)}
           lanternUnlocked={stats.lanternSkinUnlocked}
           sandboxDifficulty={settings.sandboxDifficulty}
           onUpdateSandboxDifficulty={(nextSandbox) => {
@@ -300,10 +297,6 @@ export default function App() {
           }}
           onExitPhotoMode={() => engineRef.current?.togglePhotoMode()}
           onSelectToolSlot={(slot) => engineRef.current?.selectToolSlot(slot)}
-          onOpenRojoHub={() => {
-            setShowRojoHub(true);
-            if (document.pointerLockElement) document.exitPointerLock();
-          }}
         />
       )}
 
@@ -376,7 +369,6 @@ export default function App() {
         <GameOverModal
           stats={stats}
           onRestart={handleRestart}
-          onOpenRojoHub={() => setShowRojoHub(true)}
         />
       )}
 
@@ -385,12 +377,9 @@ export default function App() {
         <VictoryModal
           stats={stats}
           onRestart={handleRestart}
-          onOpenRojoHub={() => setShowRojoHub(true)}
         />
       )}
 
-      {/* 10. Rojo Architecture & Luau Code Hub */}
-      {showRojoHub && <RojoExportHub onClose={() => setShowRojoHub(false)} />}
 
       {/* 5e. Harlan Field Journal & Evidence Codex (#111) */}
       {showJournalModal && (

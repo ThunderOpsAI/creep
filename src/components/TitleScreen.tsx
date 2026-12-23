@@ -19,7 +19,6 @@ interface TitleScreenProps {
   onStartCoop: () => void;
   onContinueCheckpoint?: () => void;
   hasCheckpoint?: boolean;
-  onOpenRojoHub: () => void;
   lanternUnlocked?: boolean;
   sandboxDifficulty?: DifficultySandboxConfig;
   onUpdateSandboxDifficulty?: (next: DifficultySandboxConfig) => void;
@@ -31,7 +30,6 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   onStartCoop,
   onContinueCheckpoint,
   hasCheckpoint = false,
-  onOpenRojoHub,
   sandboxDifficulty,
   onUpdateSandboxDifficulty,
 }) => {
@@ -77,13 +75,6 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
           <span>Abyssal Coal Mines</span>
         </div>
 
-        <button
-          onClick={onOpenRojoHub}
-          className="px-4 py-2 bg-stone-950/90 hover:bg-stone-900 border border-stone-700/80 hover:border-red-700/70 text-stone-200 rounded-lg text-xs font-prose font-medium transition-colors flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer"
-        >
-          <BookOpen className="w-4 h-4 text-red-400 shrink-0" />
-          <span>Rojo Source Hub</span>
-        </button>
       </header>
 
       {/* Main 2-Column Hero Split: Narrative & Play Actions + Monster Apparition */}

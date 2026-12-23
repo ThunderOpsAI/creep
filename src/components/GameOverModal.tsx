@@ -6,10 +6,9 @@ import { RunReplayMap } from './RunReplayMap';
 interface GameOverModalProps {
   stats: GameStats;
   onRestart: () => void;
-  onOpenRojoHub: () => void;
 }
 
-export const GameOverModal: React.FC<GameOverModalProps> = ({ stats, onRestart, onOpenRojoHub }) => {
+export const GameOverModal: React.FC<GameOverModalProps> = ({ stats, onRestart }) => {
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/95 p-4 overflow-y-auto animate-in fade-in duration-300">
       <div className="max-w-xl w-full bg-[#f4ebd0] text-[#1c1917] border-4 border-[#3c2a1e] rounded p-6 shadow-2xl font-serif my-8">
@@ -80,13 +79,6 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({ stats, onRestart, 
           >
             <RotateCcw className="w-4 h-4" />
             <span>Try Again (Return to Safe House)</span>
-          </button>
-          <button
-            onClick={onOpenRojoHub}
-            className="py-3 px-4 bg-stone-300 hover:bg-stone-400 text-stone-900 border border-stone-500 rounded transition-colors flex items-center gap-1.5"
-          >
-            <BookOpen className="w-3.5 h-3.5" />
-            <span>Rojo Architecture</span>
           </button>
         </div>
       </div>

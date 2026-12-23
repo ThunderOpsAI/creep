@@ -30,7 +30,6 @@ interface HorrorHUDProps {
   showPerfOverlay?: boolean;
   highContrastOutlines?: boolean;
   onToggleMute: () => void;
-  onOpenRojoHub: () => void;
   onOpenMap?: () => void;
   onOpenJournal?: () => void;
   onExitPhotoMode?: () => void;
@@ -49,7 +48,6 @@ export const HorrorHUD: React.FC<HorrorHUDProps> = ({
   showPerfOverlay = false,
   highContrastOutlines = false,
   onToggleMute,
-  onOpenRojoHub,
   onOpenMap,
   onOpenJournal,
   onExitPhotoMode,
@@ -96,13 +94,6 @@ export const HorrorHUD: React.FC<HorrorHUDProps> = ({
               title="Toggle Audio"
             >
               {isMuted ? <VolumeX className="w-3.5 h-3.5 text-red-400" /> : <Volume2 className="w-3.5 h-3.5 text-amber-400" />}
-            </button>
-            <button
-              onClick={onOpenRojoHub}
-              className="px-2.5 py-1.5 bg-black/80 hover:bg-stone-900 border border-amber-700/60 text-amber-200 rounded text-xs font-mono transition-colors flex items-center gap-1.5 cursor-pointer"
-            >
-              <BookOpen className="w-3.5 h-3.5" />
-              <span>Rojo Hub</span>
             </button>
           </div>
         </div>
@@ -381,13 +372,6 @@ export const HorrorHUD: React.FC<HorrorHUDProps> = ({
               title="Mute Audio"
             >
               {isMuted ? <VolumeX className="w-3.5 h-3.5 text-red-400" /> : <Volume2 className="w-3.5 h-3.5 text-amber-400/80" />}
-            </button>
-            <button
-              onClick={onOpenRojoHub}
-              className="px-2 py-1.5 bg-black/70 hover:bg-stone-900 border border-stone-800 text-stone-400 hover:text-amber-200 rounded text-[11px] font-mono transition-colors cursor-pointer"
-              title="Rojo Architecture Hub"
-            >
-              Rojo
             </button>
           </div>
 

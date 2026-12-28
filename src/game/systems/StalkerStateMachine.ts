@@ -5,7 +5,7 @@
  */
 import { GameConfig } from '../config/GameConfig';
 
-export type StalkerBehaviorState = 'patrol' | 'hunt' | 'search' | 'lose-track';
+export type StalkerBehaviorState = 'patrol' | 'investigate' | 'search' | 'lose-track' | 'hunt';
 
 export interface StalkerSensoryInput {
   dt: number;
@@ -29,6 +29,7 @@ export interface StalkerTickResult {
 
 export class StalkerStateMachine {
   private state: StalkerBehaviorState = 'patrol';
+  private investigateTimer = 0;
   private searchTimer = 0;
   private loseTrackTimer = 0;
   private hidingCheckCooldown = 0;
@@ -39,9 +40,20 @@ export class StalkerStateMachine {
 
   public reset(): void {
     this.state = 'patrol';
+    this.investigateTimer = 0;
     this.searchTimer = 0;
     this.loseTrackTimer = 0;
     this.hidingCheckCooldown = 0;
+  }
+
+  public getHearingThreshold(chapter: 1 | 2 | 3): number {
+    if (chapter === 1) return 0.45;
+    if (chapter === 2) return 0.32;
+    return 0.22;
+  }
+
+  public getSearchDuration(chapter: 1 | 2 | 3): number {
+    return GameConfig.STALKER.SearchDuration * (1 + (chapter - 1) * 0.35);
   }
 
   public getScaledSpeeds(chapter: 1 | 2 | 3) {
@@ -77,14 +89,27 @@ export class StalkerStateMachine {
     let detectedInHiding = false;
     let checkedHidingSpot = false;
 
+    const hearingThreshold = this.getHearingThreshold(chapter);
+    const searchDuration = this.getSearchDuration(chapter);
+
     // 1. Direct sight (only if not hiding)
     if (input.seesPlayer && !input.playerIsHiding) {
       this.state = 'hunt';
-      this.searchTimer = GameConfig.STALKER.SearchDuration;
+      this.searchTimer = searchDuration;
     } else if (this.state === 'hunt') {
       // Lost line of sight -> search last known area
       this.state = 'search';
-      this.searchTimer = GameConfig.STALKER.SearchDuration;
+      this.searchTimer = searchDuration;
+    } else if (this.state === 'investigate') {
+      if (input.hearsNoise && input.noiseIntensity >= hearingThreshold) {
+        this.investigateTimer = 2.5;
+      } else {
+        this.investigateTimer -= dt;
+        if (this.investigateTimer <= 0) {
+          this.state = 'search';
+          this.searchTimer = searchDuration;
+        }
+      }
     } else if (this.state === 'search') {
       // Check hiding spot if close enough
       if (
@@ -100,8 +125,8 @@ export class StalkerStateMachine {
         }
       }
 
-      if (input.hearsNoise && input.noiseIntensity > 0.5) {
-        this.searchTimer = GameConfig.STALKER.SearchDuration;
+      if (input.hearsNoise && input.noiseIntensity >= hearingThreshold) {
+        this.searchTimer = searchDuration;
       } else {
         this.searchTimer -= dt;
         if (this.searchTimer <= 0) {
@@ -115,16 +140,16 @@ export class StalkerStateMachine {
         this.state = 'patrol';
       }
     } else if (this.state === 'patrol') {
-      if (input.hearsNoise && input.noiseIntensity > 0.35) {
-        this.state = 'search';
-        this.searchTimer = GameConfig.STALKER.SearchDuration;
+      if (input.hearsNoise && input.noiseIntensity >= hearingThreshold) {
+        this.state = 'investigate';
+        this.investigateTimer = 2.5;
       }
     }
 
     const moveSpeed =
       this.state === 'hunt'
         ? speeds.hunt
-        : this.state === 'search'
+        : this.state === 'search' || this.state === 'investigate'
         ? speeds.search
         : speeds.patrol;
 

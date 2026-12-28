@@ -10,7 +10,7 @@ import { StalkerEntity } from './entities/StalkerEntity';
 import { GhostHallucinationManager } from './entities/GhostEntity';
 import { GameStats, HideStyle, INITIAL_GAME_STATE, LevelAct } from './systems/GameState';
 import { GameConfig } from './config/GameConfig';
-import { NoiseSystem } from './systems/NoiseSystem';
+import { NoiseSystem, type NoiseReason } from './systems/NoiseSystem';
 import { InputSystem } from './systems/InputSystem';
 import { RenderSystem } from './systems/RenderSystem';
 import { CollisionSystem } from './systems/CollisionSystem';
@@ -132,8 +132,8 @@ export class HorrorEngine {
   private noiseSpikeDb: number = 0;
   private noiseSystem: NoiseSystem = new NoiseSystem();
 
-  private emitNoise(pos: THREE.Vector3, radius: number, spikeDb?: number) {
-    this.noiseSystem.emit('custom', pos, radius);
+  private emitNoise(pos: THREE.Vector3, radius: number, spikeDb?: number, reason: NoiseReason = 'custom') {
+    this.noiseSystem.emit(reason, pos, radius);
     this.stalker.notifyNoise(pos, radius, this.camera.position);
     const db = spikeDb ?? Math.min(100, Math.round(radius * 2.5));
     if (db > this.noiseSpikeDb) {
@@ -518,7 +518,7 @@ export class HorrorEngine {
       this.lanternBounceLight.intensity = 0;
     }
     this.soundSynth.playFlashlightClick(this.stats.isFlashlightOn);
-    this.emitNoise(this.camera.position, GameConfig.NOISE.FLASHLIGHT_CLICK_RADIUS, 34);
+    this.emitNoise(this.camera.position, GameConfig.NOISE.FLASHLIGHT_CLICK_RADIUS, 34, 'flashlight_click');
     this.notifyState();
   }
 
@@ -992,7 +992,7 @@ export class HorrorEngine {
             this.stats.equippedPerk === 'GreasedHinges'
               ? GameConfig.NOISE.DOOR_INTERACT_RADIUS * 0.5
               : GameConfig.NOISE.DOOR_INTERACT_RADIUS;
-          this.emitNoise(obj.position, doorRad, 48);
+          this.emitNoise(obj.position, doorRad, 48, 'door');
 
           const leaf = (obj.extraData?.leafMesh as THREE.Object3D) || obj.mesh;
           leaf.updateMatrixWorld(true);
@@ -2307,11 +2307,16 @@ export class HorrorEngine {
         if (this.isSprinting && !this.isCrouching && !this.stats.inCreep && this.stats.stamina > 10) {
           speed = GameConfig.PLAYER.SPRINT_WALK_SPEED;
           this.stats.stamina = sysUpdate.stamina;
-          this.emitNoise(this.camera.position, GameConfig.NOISE.SPRINT_RADIUS + 8, 92);
+          this.emitNoise(this.camera.position, GameConfig.NOISE.SPRINT_RADIUS + 8, 92, 'sprint');
         } else {
           this.stats.stamina = sysUpdate.stamina;
           if (_moveDir.lengthSq() > 0.001 && sysUpdate.noiseRadius > 0) {
-            this.emitNoise(this.camera.position, sysUpdate.noiseRadius, this.isCrouching ? 18 : 42);
+            this.emitNoise(
+              this.camera.position,
+              sysUpdate.noiseRadius,
+              this.isCrouching ? 18 : 42,
+              this.isCrouching ? 'crouch_walk' : 'walk'
+            );
           }
         }
 
@@ -2455,6 +2460,7 @@ export class HorrorEngine {
     }
 
     // Hold-Your-Breath Mechanic (#31)
+    const wasHoldingBreath = this.stats.isHoldingBreath;
     if (this.keys['Space'] && (this.stats.isHiding || this.stats.inCreep)) {
       this.stats.isHoldingBreath = true;
       this.stats.oxygen = Math.max(0, this.stats.oxygen - 18 * dt);
@@ -2466,6 +2472,9 @@ export class HorrorEngine {
     } else {
       this.stats.isHoldingBreath = false;
       this.stats.oxygen = Math.min(100, this.stats.oxygen + 24 * dt);
+      if (wasHoldingBreath && this.stats.oxygen > 0) {
+        this.emitNoise(this.camera.position, GameConfig.NOISE.BREATH_RELEASE_RADIUS, 28, 'breath_release');
+      }
     }
 
     // Hand-Crank Emergency Dynamo (Capped at 30% reserve — find D-Cell Batteries for full beam)

@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { HorrorEngine, GrabMinigameType } from './game/HorrorEngine';
 import { GameStats, HideStyle, INITIAL_GAME_STATE, LevelAct, SurvivalPerk } from './game/systems/GameState';
 import { GameConfig } from './game/config/GameConfig';

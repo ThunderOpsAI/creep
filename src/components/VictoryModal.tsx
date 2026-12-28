@@ -1,5 +1,5 @@
 import React from 'react';
-import { RotateCcw, BookOpen, Star, Sparkles } from 'lucide-react';
+import { RotateCcw, Star, Sparkles } from 'lucide-react';
 import { GameStats } from '../game/systems/GameState';
 import { DossierStore } from '../game/systems/SettingsStore';
 import { RunReplayMap } from './RunReplayMap';

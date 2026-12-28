@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { BookOpen, Skull, Users, Volume2, Sparkles, Sliders, ChevronDown, ChevronUp, RotateCcw, Calendar } from 'lucide-react';
+import { Skull, Users, Volume2, Sparkles, Sliders, ChevronDown, ChevronUp, RotateCcw, Calendar } from 'lucide-react';
 import { DifficultySandboxConfig, PERK_DEFINITIONS, SurvivalPerk } from '../game/systems/GameState';
 import { DossierStore } from '../game/systems/SettingsStore';
 

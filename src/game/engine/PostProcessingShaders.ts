@@ -311,9 +311,3 @@ export const FilmDegradationShader = {
     }
   `,
 };
-
-// Reusable math scratchpads (Zero-GC discipline)
-const _forward = new THREE.Vector3();
-const _side = new THREE.Vector3();
-const _moveDir = new THREE.Vector3();
-const _rayOrigin = new THREE.Vector3();

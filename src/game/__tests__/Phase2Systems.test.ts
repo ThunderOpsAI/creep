@@ -10,7 +10,7 @@ describe('Phase 2 Gameplay Systems', () => {
     const ch2 = sm.getScaledSpeeds(2);
     expect(ch2.hunt).toBeGreaterThan(ch1.hunt);
 
-    // Trigger search via loud noise
+    // Trigger investigate via loud noise, then transition to search
     const r1 = sm.tick({
       dt: 0.1,
       chapter: 2,
@@ -22,7 +22,20 @@ describe('Phase 2 Gameplay Systems', () => {
       playerHoldingBreath: false,
       distanceToHidingSpot: 1.5,
     });
-    expect(r1.state).toBe('search');
+    expect(r1.state).toBe('investigate');
+
+    const rSearch = sm.tick({
+      dt: 3.0,
+      chapter: 2,
+      seesPlayer: false,
+      playerFlashlightOn: false,
+      hearsNoise: false,
+      noiseIntensity: 0,
+      playerIsHiding: true,
+      playerHoldingBreath: false,
+      distanceToHidingSpot: 1.5,
+    });
+    expect(rSearch.state).toBe('search');
 
     // Next tick in search checks hiding spot -> detected when not holding breath
     const r2 = sm.tick({

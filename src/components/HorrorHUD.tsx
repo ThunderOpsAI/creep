@@ -137,8 +137,9 @@ export const HorrorHUD: React.FC<HorrorHUDProps> = ({
   const radarMinOpacity = (0.1 + proximity * 0.18).toFixed(2);
   const radarMaxOpacity = (0.28 + proximity * 0.55).toFixed(2);
 
-  // Compute primary single-line objective
+  // Compute primary single-line objective + 3-4 item chapter checklist
   let primaryObjective = '';
+  let chapterObjectives: { label: string; done: boolean }[] = [];
   if (currentAct === 'Act1_Appalachian') {
     const nextMain = stats.activeQuests?.find((q) => !q.completed && !q.optional);
     if (nextMain) {
@@ -150,17 +151,42 @@ export const HorrorHUD: React.FC<HorrorHUDProps> = ({
     } else {
       primaryObjective = 'Descend into the Crypt (B1)';
     }
+    chapterObjectives = [
+      { label: "Servants' Key", done: stats.hasShedKey },
+      { label: `Fuses (${stats.fusesCollected}/${stats.fusesRequired})`, done: stats.fusesCollected >= stats.fusesRequired },
+      { label: 'Boiler Breaker', done: stats.isGeneratorRestored },
+      { label: 'Crypt Padlock Exit', done: stats.isPadlockUnlocked },
+    ];
   } else if (currentAct === 'Act2_Gothic') {
     primaryObjective = !stats.isGateUnlocked
       ? `Shatter Blood Seals (${stats.sealsBroken}/${stats.sealsRequired})`
       : 'Descend Iron Shaft to Act III Mines';
+    chapterObjectives = [
+      { label: 'Estate Key', done: stats.hasEstateKey },
+      { label: `Blood Seals (${stats.sealsBroken}/${stats.sealsRequired})`, done: stats.sealsBroken >= stats.sealsRequired },
+      { label: 'Iron Shaft Exit', done: stats.isGateUnlocked },
+    ];
   } else {
     primaryObjective = stats.mineHoldoutActive
       ? `Hold Out for Extraction Lift (${Math.ceil(stats.mineHoldoutTimer)}s)`
       : !stats.isMineLiftUnlocked
       ? `Energize Power Relays (${stats.mineRelaysActivated}/${stats.mineRelaysRequired})`
       : 'Reach the Surface Extraction Lift';
+    chapterObjectives = [
+      { label: `Power Relays (${stats.mineRelaysActivated}/${stats.mineRelaysRequired})`, done: stats.mineRelaysActivated >= stats.mineRelaysRequired },
+      { label: 'Extraction Lift', done: stats.isMineLiftUnlocked },
+    ];
   }
+
+  // Chapter 1 stealth tutorial progression (no combat prompts)
+  const ch1TutorialHint =
+    currentAct === 'Act1_Appalachian' && !stats.isGeneratorRestored
+      ? !isCrouching && stats.fusesCollected === 0
+        ? 'Stealth Tip: Press [C] to crouch quietly & watch the NOISE meter'
+        : stats.isHiding
+        ? 'Hold [Space] to hold your breath while the Stalker passes'
+        : 'Hide in wardrobes/crates [E] if the NOISE meter flashes HEARD!'
+      : null;
 
   // Diegetic Minimal Wristwatch Mode
   if (diegeticHud) {
@@ -313,6 +339,25 @@ export const HorrorHUD: React.FC<HorrorHUDProps> = ({
           <div className="text-xs font-serif text-amber-100/95 mt-0.5 leading-snug">
             {primaryObjective}
           </div>
+
+          {chapterObjectives.length > 0 && (
+            <ul className="mt-1.5 space-y-0.5 text-[10px] font-mono">
+              {chapterObjectives.map((obj) => (
+                <li
+                  key={obj.label}
+                  className={obj.done ? 'text-emerald-400/80 line-through' : 'text-stone-300/90'}
+                >
+                  {obj.done ? '[x]' : '[ ]'} {obj.label}
+                </li>
+              ))}
+            </ul>
+          )}
+
+          {ch1TutorialHint && (
+            <div className="mt-1.5 pt-1 border-t border-stone-800/80 text-[10px] font-mono text-emerald-300/90">
+              {ch1TutorialHint}
+            </div>
+          )}
 
           {/* Only show Key Items & Active Timers when present */}
           {(stats.hasShedKey ||

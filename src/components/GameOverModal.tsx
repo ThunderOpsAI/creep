@@ -1,5 +1,5 @@
 import React from 'react';
-import { Skull, RotateCcw, BookOpen } from 'lucide-react';
+import { RotateCcw } from 'lucide-react';
 import { GameStats } from '../game/systems/GameState';
 import { RunReplayMap } from './RunReplayMap';
 
